@@ -10,7 +10,11 @@
 </head>
 <body><main class="wrap">
 <h1>Mark the players you can clearly see</h1>
+<p><a href="/evaluation" style="color:#80d7ff">Open development evaluation →</a></p>
+<p><a href="/structure-evaluation" style="color:#80d7ff">Open marker-structure prototype →</a></p>
 <p><a href="/text-roster-investigation" style="color:#80d7ff">Open DBNet text and roster-graphic investigation →</a></p>
+<p><a href="/nameplate-review" style="color:#80d7ff">Annotate nameplates (120s, 130s, 145s) →</a></p>
+<p><a href="/holdout-review" style="color:#80d7ff">Review temporal holdout centers (150s, 160s) →</a></p>
 <p class="intro">Click the center of each visible player marker on the map. Mark only what you can see. Don’t guess hidden positions, and don’t assume every colored spot is a player. If a symbol might not be a player, mark its identity as unsure.</p>
 <div class="notice"><b>Human-first review:</b> the frame starts clean. Computer suggestions stay hidden until you turn them on. You can finish your human marks before comparing them.</div>
 <div class="bar"><label for="frame">Development frame</label><select id="frame"></select><span id="frameNote" class="small"></span></div>
@@ -75,5 +79,5 @@ async function showComparison(){const f=currentFrame(),response=await fetch('/ap
 async function loadFrame(index){currentIndex=index;selectedId=null;undoStack=[];document.querySelector('#comparison').classList.add('hidden');const f=currentFrame(),response=await fetch('/api/annotations/'+f.frame_id),saved=await response.json();points=saved.annotations||[];complete=!!saved.frame_complete;nextId=points.reduce((n,p)=>Math.max(n,Number((p.id||'').split('-').at(-1))||0),0)+1;document.querySelector('#reviewer').value=saved.reviewer||'';fitFrame();render();if(complete)await showComparison()}
 frameSelect.onchange=()=>loadFrame(Number(frameSelect.value));
 document.querySelector('#video').addEventListener('loadedmetadata',event=>{const video=event.currentTarget;video.currentTime=Math.max(0,+video.dataset.target-1)});document.querySelector('#video').addEventListener('timeupdate',event=>{const video=event.currentTarget;if(video.currentTime>+video.dataset.target+2)video.pause()});
-(async()=>{study=await(await fetch('/api/study')).json();const queue=study.review_queue.frames;frames=queue.map(item=>{const f=study.outputs.find(output=>output.frame_id===item.frame_id);return {...f,selection_note:item.selection_note}}).filter(Boolean);frames.forEach((f,i)=>{const option=document.createElement('option');option.value=i;option.textContent=`${f.video_time_seconds}s — clear development example`;frameSelect.append(option)});document.querySelector('#frameNote').textContent=frames[0]?.selection_note||'';document.querySelector('#video').src='/source-video';await loadFrame(0);window.addEventListener('resize',fitFrame)})();
+(async()=>{study=await(await fetch('/api/study')).json();const queue=study.review_queue.frames;frames=queue.map(item=>{const f=study.outputs.find(output=>output.frame_id===item.frame_id);return {...f,selection_note:item.selection_note}}).filter(Boolean);frames.forEach((f,i)=>{const option=document.createElement('option');option.value=i;option.textContent=`${f.video_time_seconds}s — development review`;frameSelect.append(option)});document.querySelector('#frameNote').textContent=frames[0]?.selection_note||'';document.querySelector('#video').src='/source-video';await loadFrame(0);window.addEventListener('resize',fitFrame)})();
 </script></body></html>

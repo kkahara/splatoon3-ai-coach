@@ -251,3 +251,6 @@ training/datasets/**
 
 ./NOTES
 NOTES
+
+# Machine-specific local site cheatsheet.
+simulate/s3local.md

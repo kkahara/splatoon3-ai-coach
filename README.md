@@ -15,6 +15,8 @@ something the vision pipeline actually observed in the footage.
 New here? Read [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+Try the demo at [s3-coach.com](https://s3-coach.com).
+
 ## Setup
 
 Requires Python 3.11+ (CI uses 3.12). Install `ffmpeg` on your PATH; CI and the

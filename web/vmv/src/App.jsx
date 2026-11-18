@@ -1,3 +1,4 @@
+import { MarkerDiagnosisPage } from "./pages/MarkerDiagnosis.jsx";
 import { NavLink, Route, Routes } from "react-router-dom";
 import { AnalyzePage } from "./pages/Analyze.jsx";
 import { LibraryPage } from "./pages/Library.jsx";
@@ -16,6 +17,7 @@ export function App() {
       <main>
         <Routes>
           <Route path="/" element={<LibraryPage />} />
+          <Route path="/marker-diagnosis" element={<MarkerDiagnosisPage />} />
           <Route path="/analyze" element={<AnalyzePage />} />
           <Route path="/runs/:id" element={<RunPage />} />
         </Routes>
