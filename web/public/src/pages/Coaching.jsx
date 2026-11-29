@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { LocaleLink } from "../LocaleLink.jsx";
 import { AccountBar } from "../AccountBar.jsx";
 import { loadAccount, loadHistory, saveNoticePreference } from "../api.js";
 import { useLocale, useT } from "../i18n/LocaleContext.jsx";
@@ -97,7 +98,7 @@ export function CoachingPage() {
         })}
       </ul>
       <p className="again">
-        <Link to="/">{t("coaching.submit_video")}</Link>
+        <LocaleLink to="/">{t("coaching.submit_video")}</LocaleLink>
       </p>
     </main>
   );

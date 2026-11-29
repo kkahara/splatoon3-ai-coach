@@ -1,6 +1,14 @@
-import { Link, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { Navigate, Outlet, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { LanguageSwitch } from "./LanguageSwitch.jsx";
-import { useT } from "./i18n/LocaleContext.jsx";
+import { LocaleLink } from "./LocaleLink.jsx";
+import { useLocale, useT } from "./i18n/LocaleContext.jsx";
+import {
+  isLocale,
+  preferredLocalePath,
+  stripLocale,
+  withLocale,
+} from "./i18n/paths.js";
 import { AdminCoachingPage } from "./pages/AdminCoaching.jsx";
 import { AdminFailuresPage } from "./pages/AdminFailures.jsx";
 import { AdminLayout } from "./pages/AdminLayout.jsx";
@@ -42,8 +50,8 @@ function SiteFooter() {
   return (
     <footer className="site-footer">
       <nav>
-        <Link to="/about">{t("nav.about")}</Link>
-        <Link to="/contact">{t("nav.contact")}</Link>
+        <LocaleLink to="/about">{t("nav.about")}</LocaleLink>
+        <LocaleLink to="/contact">{t("nav.contact")}</LocaleLink>
       </nav>
       <p>{t("legal.trademark")}</p>
     </footer>
@@ -53,18 +61,6 @@ function SiteFooter() {
 function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<SubmitPage />} />
-      <Route path="/about" element={<AboutPage />} />
-      <Route path="/contact" element={<ContactPage />} />
-      <Route path="/register" element={<RegisterPage />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/forgot" element={<ForgotPage />} />
-      <Route path="/reset/:token" element={<ResetPage />} />
-      <Route path="/verify/:token" element={<VerifyPage />} />
-      <Route path="/confirm-notices/:token" element={<ConfirmNoticesPage />} />
-      <Route path="/coaching" element={<CoachingPage />} />
-      <Route path="/coaching/:id" element={<ReviewPage />} />
-      <Route path="/review/:token" element={<ReviewPage />} />
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminOverviewPage />} />
         <Route path="price" element={<AdminPricePage />} />
@@ -80,6 +76,53 @@ function AppRoutes() {
         <Route path="users" element={<AdminUsersPage />} />
         <Route path="users/:id" element={<AdminUserDetailPage />} />
       </Route>
+      <Route path="/" element={<RootRedirect />} />
+      <Route path="/:locale" element={<LocaleGate />}>
+        <Route index element={<SubmitPage />} />
+        <Route path="about" element={<AboutPage />} />
+        <Route path="contact" element={<ContactPage />} />
+        <Route path="register" element={<RegisterPage />} />
+        <Route path="login" element={<LoginPage />} />
+        <Route path="forgot" element={<ForgotPage />} />
+        <Route path="reset/:token" element={<ResetPage />} />
+        <Route path="verify/:token" element={<VerifyPage />} />
+        <Route path="confirm-notices/:token" element={<ConfirmNoticesPage />} />
+        <Route path="coaching" element={<CoachingPage />} />
+        <Route path="coaching/:id" element={<ReviewPage />} />
+        <Route path="review/:token" element={<ReviewPage />} />
+      </Route>
+      <Route path="*" element={<LegacyPublicRedirect />} />
     </Routes>
   );
+}
+
+function RootRedirect() {
+  return <Navigate to={preferredLocalePath()} replace />;
+}
+
+function LocaleGate() {
+  const { locale: param } = useParams();
+  const location = useLocation();
+  const { locale, setLocale } = useLocale();
+
+  useEffect(() => {
+    if (isLocale(param) && param !== locale) {
+      setLocale(param);
+    }
+  }, [param, locale, setLocale]);
+
+  if (!isLocale(param)) {
+    // Unprefixed public URL captured as /:locale (e.g. /review/:token, /about).
+    const target = `${withLocale(locale, location.pathname)}${location.search}${location.hash}`;
+    return <Navigate to={target} replace />;
+  }
+  return <Outlet />;
+}
+
+/** Fallback for paths that matched neither admin nor /:locale. */
+function LegacyPublicRedirect() {
+  const location = useLocation();
+  const { locale } = useLocale();
+  const target = `${withLocale(locale, stripLocale(location.pathname))}${location.search}${location.hash}`;
+  return <Navigate to={target} replace />;
 }

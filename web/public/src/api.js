@@ -149,11 +149,16 @@ export function verifyAccount(token) {
 }
 
 export async function loginAccount(body) {
-  const response = await fetch("/api/auth/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  let response;
+  try {
+    response = await fetch("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("The coaching site is unavailable.");
+  }
   return read(response, "Email or password is wrong.");
 }
 
@@ -362,6 +367,14 @@ export async function loadAdminRequests(options = {}) {
 export async function loadAdminRequest(id) {
   const response = await fetch(`/api/admin/requests/${encodeURIComponent(id)}`);
   return read(response, "This request was not found.");
+}
+
+export async function retryAdminRequest(id, note) {
+  return read(await fetch(`/api/admin/requests/${encodeURIComponent(id)}/retry`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ note }),
+  }), "This submission could not be retried.");
 }
 
 export async function loadAdminReference(reference) {

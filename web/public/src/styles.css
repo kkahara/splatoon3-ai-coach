@@ -1302,8 +1302,34 @@ button,
 }
 
 .analysis-details {
-  margin: 0.7rem 0 0;
+  margin: 0.7rem 0 0.4rem;
   font-size: 0.85rem;
+}
+
+.review-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  margin: 1rem 0 1.25rem;
+  color: var(--s3-muted);
+  font-size: 0.95rem;
+}
+
+.review-loading-spinner {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  flex-shrink: 0;
+}
+
+.review-feedback {
+  margin-top: 1.75rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--s3-border);
+}
+
+.review-feedback .again {
+  margin-top: 0;
 }
 
 .analysis-details[open] .episode-timeline,

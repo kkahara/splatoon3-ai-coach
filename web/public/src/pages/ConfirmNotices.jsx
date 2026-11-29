@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { LocaleLink as Link } from "../LocaleLink.jsx";
+import { useLocale } from "../i18n/LocaleContext.jsx";
+import { withLocale } from "../i18n/paths.js";
 import { AccountBar } from "../AccountBar.jsx";
 import { confirmNotices } from "../api.js";
 import { useT } from "../i18n/LocaleContext.jsx";
@@ -9,6 +12,7 @@ export { safeReviewPath };
 
 export function ConfirmNoticesPage() {
   const { token } = useParams();
+  const { locale } = useLocale();
   const t = useT();
   const [state, setState] = useState("confirming");
   const [reviewPath, setReviewPath] = useState(null);
@@ -43,7 +47,7 @@ export function ConfirmNoticesPage() {
           <p>{t("confirm_notices.done_return")}</p>
           {reviewPath ? (
             <p>
-              <Link to={reviewPath}>{t("confirm_notices.done_link")}</Link>
+              <Link to={withLocale(locale, reviewPath)}>{t("confirm_notices.done_link")}</Link>
             </p>
           ) : (
             <p>{t("confirm_notices.done_missing")}</p>

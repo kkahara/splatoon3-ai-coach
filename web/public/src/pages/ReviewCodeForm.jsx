@@ -1,5 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useLocale } from "../i18n/LocaleContext.jsx";
+import { withLocale } from "../i18n/paths.js";
 import { createReviewCodeSubmission, openCheckout, validateReviewVoucher } from "../api.js";
 import { useT } from "../i18n/LocaleContext.jsx";
 import { maskReviewCodeEdit, normalizedReviewCode } from "./recordingForm.js";
@@ -39,6 +41,7 @@ function ReviewCodeInput({ value, onChange }) {
 export function ReviewCodeForm({ account, config, turnstileToken }) {
   const t = useT();
   const navigate = useNavigate();
+  const { locale } = useLocale();
   const [code, setCode] = useState("");
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,7 +74,7 @@ export function ReviewCodeForm({ account, config, turnstileToken }) {
         if (checkout.url) { window.location.assign(checkout.url); return; }
       } catch { /* The saved status page offers a safe checkout retry. */ }
     }
-    navigate(created.review_path);
+    navigate(withLocale(locale, created.review_path));
   }
 
   return (
