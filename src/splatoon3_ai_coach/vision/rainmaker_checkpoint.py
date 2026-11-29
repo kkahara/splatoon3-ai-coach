@@ -20,7 +20,7 @@ class RainmakerCheckpointDetector:
         self,
         config: RainmakerCheckpointConfig,
         *,
-        language: Literal["en", "ja"],
+        language: Literal["en", "ja", "fr", "es"],
         cadence_fps: float | None = None,
     ) -> None:
         self.config = config
@@ -29,8 +29,8 @@ class RainmakerCheckpointDetector:
         self.templates: list[tuple[str, str, np.ndarray]] = []
         folder = config.template_dir / self.language / "checkpoint"
         for path in sorted(folder.glob("*.png")):
-            team = path.stem.split("__", 1)[0]
-            if team not in ("ally", "opponent"):
+            team = _team_from_stem(path.stem)
+            if team is None:
                 continue
             mask = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
             if mask is not None and mask.size:
@@ -73,3 +73,21 @@ class RainmakerCheckpointDetector:
             if np.isfinite(score):
                 scores.append((score, team, filename))
         return sorted(scores, reverse=True)
+
+
+_LANG_PREFIXES = ("en-", "ja-", "jp-", "fr-", "es-")
+
+
+def _team_from_stem(stem: str) -> str | None:
+    """Return ``ally`` / ``opponent`` from EN ``ally__…`` or FR/ES ``fr-ally_…`` stems."""
+    base = stem.split("__", 1)[0]
+    lower = base.lower()
+    for prefix in _LANG_PREFIXES:
+        if lower.startswith(prefix):
+            base = base[len(prefix) :]
+            lower = base.lower()
+            break
+    team = lower.split("_", 1)[0]
+    if team in {"ally", "opponent"}:
+        return team
+    return None

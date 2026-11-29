@@ -398,7 +398,7 @@ class RainmakerPossessionCue(BaseModel):
         "rainmaker_reset",
     ]
     template_score: float = Field(ge=0, le=1)
-    language: Literal["en", "ja"]
+    language: Literal["en", "ja", "fr", "es"]
     template_name: str
 
 
@@ -415,7 +415,7 @@ class RainmakerCheckpointReading(BaseModel):
 
     kind: Literal["rainmaker_checkpoint"] = "rainmaker_checkpoint"
     team: Literal["ally", "opponent"]
-    language: Literal["en", "ja"]
+    language: Literal["en", "ja", "fr", "es"]
     template_name: str
     template_score: float = Field(ge=0, le=1)
     timestamp: float | None = None
@@ -439,7 +439,7 @@ class TowerControlCue(BaseModel):
     cue_type: Literal["ally_took", "opponent_took", "ally_lost", "opponent_lost"]
     team: Literal["ally", "opponent"]
     template_score: float = Field(ge=0, le=1)
-    language: Literal["en", "ja"] | None = None
+    language: Literal["en", "ja", "fr", "es"] | None = None
 
 
 class TowerControlReading(BaseModel):
@@ -566,7 +566,7 @@ class TowerOpponentLostSample(BaseModel):
     video_time: float = Field(ge=0)
     source_frame: SourceFrameReference
     evidence_id: str = Field(min_length=1)
-    language: Literal["en", "ja"] | None = None
+    language: Literal["en", "ja", "fr", "es"] | None = None
 
 
 class TowerOpponentLostObservation(BaseModel):

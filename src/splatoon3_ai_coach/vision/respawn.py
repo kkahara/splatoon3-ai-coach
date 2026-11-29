@@ -30,6 +30,10 @@ from splatoon3_ai_coach.vision.roi import crop_roi
 _RESPAWN_KEYWORDS: dict[str, tuple[str, ...]] = {
     VisionLanguage.EN.value: ("respawn",),
     VisionLanguage.JA.value: ("リスポーン", "復活", "respawn"),
+    # Calibration stems: es-regeneración.png / fr-retour.png. Include
+    # unaccented OCR forms — Tesseract often drops diacritics.
+    VisionLanguage.ES.value: ("regeneración", "regeneracion", "respawn"),
+    VisionLanguage.FR.value: ("retour", "réapparition", "reapparition", "respawn"),
 }
 _DIGIT_RE = re.compile(r"(?:respawn\s*in\s*)?0?([1-4])\b", re.IGNORECASE)
 _SCALES = (0.7, 0.8, 0.9, 1.0, 1.1, 1.2)

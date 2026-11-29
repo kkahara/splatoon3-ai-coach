@@ -42,8 +42,8 @@ class RainmakerPossessionDetector:
         folder = config.template_dir / self.language / "possession"
         if folder.is_dir():
             for path in sorted(folder.glob("*.png")):
-                cue_name = path.stem.split("__", 1)[0]
-                if cue_name not in _CUES:
+                cue_name = _cue_from_stem(path.stem)
+                if cue_name is None:
                     continue
                 template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
                 if template is not None and template.size:
@@ -96,3 +96,19 @@ _CUES: set[str] = {
     "opponent_lost_rainmaker",
     "rainmaker_reset",
 }
+
+_LANG_PREFIXES = ("en-", "ja-", "jp-", "fr-", "es-")
+
+
+def _cue_from_stem(stem: str) -> RainmakerCueName | None:
+    """Map a possession template stem to a closed cue name."""
+    base = stem.split("__", 1)[0]
+    lower = base.lower()
+    for prefix in _LANG_PREFIXES:
+        if lower.startswith(prefix):
+            base = base[len(prefix) :]
+            lower = base.lower()
+            break
+    if lower in _CUES:
+        return lower  # type: ignore[return-value]
+    return None

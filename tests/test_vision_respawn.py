@@ -12,7 +12,7 @@ from splatoon3_ai_coach.config.models import RespawnDetectorConfig, VisionLangua
 from splatoon3_ai_coach.vision.respawn import RespawnDetector
 
 _RESPAWN_ROOT = Path("calibration/templates/respawn")
-_JA_CROP = _RESPAWN_ROOT / "ja" / "jp_fukkatsu_02.png"
+_JA_CROP = _RESPAWN_ROOT / "ja" / "ja-fukkatsu_02.png"
 
 
 def _blank_frame() -> np.ndarray:
@@ -113,6 +113,30 @@ def test_structure_plus_soft_template_is_supporting_hit() -> None:
 
 def test_absent_confidence_usable_without_banner() -> None:
     detector = _ja_detector()
+    reading, confidence = detector.detect(_blank_frame(), timestamp=1.0)
+    assert reading is not None
+    assert not reading.detected
+    assert confidence >= 0.50
+
+
+@pytest.mark.parametrize(
+    "language,ocr_lang",
+    [
+        (VisionLanguage.EN, "eng"),
+        (VisionLanguage.JA, "jpn"),
+        (VisionLanguage.ES, "spa"),
+        (VisionLanguage.FR, "fra"),
+    ],
+)
+def test_blank_frame_does_not_keyerror_for_language(
+    language: VisionLanguage, ocr_lang: str
+) -> None:
+    """OCR keyword lookup must cover every VisionLanguage (regression: KeyError es)."""
+    detector = RespawnDetector(
+        RespawnDetectorConfig(template_dir=_RESPAWN_ROOT),
+        language=language,
+        ocr_lang=ocr_lang,
+    )
     reading, confidence = detector.detect(_blank_frame(), timestamp=1.0)
     assert reading is not None
     assert not reading.detected

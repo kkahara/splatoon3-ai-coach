@@ -31,7 +31,7 @@ from splatoon3_ai_coach.vision.models import (
 
 _REPO = Path(__file__).resolve().parents[1]
 _EN_TEMPLATE = _REPO / "calibration/templates/low_ink/en/en-low_ink.png"
-_JA_TEMPLATE = _REPO / "calibration/templates/low_ink/ja/jp-low_ink.png"
+_JA_TEMPLATE = _REPO / "calibration/templates/low_ink/ja/ja-low_ink.png"
 _TEMPLATE_DIR = _REPO / "calibration/templates/low_ink"
 
 # Provisional YAML ROI (normalized).

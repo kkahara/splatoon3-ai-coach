@@ -15,6 +15,8 @@ _CUE_TYPES: tuple[CueType, ...] = (
     "ally_lost",
     "opponent_lost",
 )
+_LANG_PREFIXES = ("en-", "ja-", "jp-", "fr-", "es-")
+_SUPPORTED_LANGUAGES = frozenset({"en", "ja", "fr", "es"})
 
 
 class TowerControlMessageDetector:
@@ -29,19 +31,17 @@ class TowerControlMessageDetector:
         self, template_dir: Path, threshold: float = 0.93, language: str | None = None
     ) -> None:
         self.threshold = threshold
-        self.language = language if language in ("en", "ja") else None
+        self.language = language if language in _SUPPORTED_LANGUAGES else None
         self.templates: dict[CueType, list[np.ndarray]] = {}
-        for cue_type in _CUE_TYPES:
-            paths = [
-                template_dir / f"{cue_type}.png",
-                *sorted(template_dir.glob(f"{cue_type}__*.png")),
-            ]
-            for path in paths:
-                if not path.is_file():
-                    continue
-                template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
-                if template is not None and template.size:
-                    self.templates.setdefault(cue_type, []).append(template)
+        if not template_dir.is_dir():
+            return
+        for path in sorted(template_dir.glob("*.png")):
+            cue_type = _cue_type_from_stem(path.stem)
+            if cue_type is None:
+                continue
+            template = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+            if template is not None and template.size:
+                self.templates.setdefault(cue_type, []).append(template)
 
     def detect(self, image: np.ndarray) -> TowerControlCue | None:
         """Return a unique positive message match; ambiguity stays unknown."""
@@ -75,3 +75,18 @@ class TowerControlMessageDetector:
             template_score=min(1.0, max(0.0, score)),
             language=self.language,
         )
+
+
+def _cue_type_from_stem(stem: str) -> CueType | None:
+    """Map ``ally_took``, ``ally_took__hammer``, or ``fr-ally_took_tower`` to a cue."""
+    base = stem.split("__", 1)[0]
+    lower = base.lower()
+    for prefix in _LANG_PREFIXES:
+        if lower.startswith(prefix):
+            base = base[len(prefix) :]
+            lower = base.lower()
+            break
+    for cue in _CUE_TYPES:
+        if lower == cue or lower.startswith(f"{cue}_"):
+            return cue
+    return None

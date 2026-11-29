@@ -140,7 +140,7 @@ def test_splat_detector_loads_language_template_dir() -> None:
         for path in (_TEMPLATE_DIR / "en").glob("*")
         if path.suffix.lower() in {".png", ".jpg", ".jpeg"}
     }
-    assert en_names == {"en_skull_01.png", "en_splatted_01.png"}
+    assert en_names == {"en-skull_01.png", "en-splatted_01.png"}
     assert detector._template_dir == _TEMPLATE_DIR / "en"
     assert len(detector._icon_templates) == 1
     assert len(detector._text_templates) == 1
@@ -156,7 +156,7 @@ def test_splat_detector_loads_skull_subdirectory(tmp_path: Path) -> None:
     lang_dir = tmp_path / "en"
     skull = lang_dir / "skull"
     skull.mkdir(parents=True)
-    src = _TEMPLATE_DIR / "en" / "en_skull_01.png"
+    src = _TEMPLATE_DIR / "en" / "en-skull_01.png"
     (skull / src.name).write_bytes(src.read_bytes())
     detector = SplatDetector(
         _splat_config(template_dir=tmp_path),
