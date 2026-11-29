@@ -1,5 +1,9 @@
 # Rainmaker HUD development calibration
 
+FR/ES possession/checkpoint 1080-equivalent normalization (2026-11-28),
+backups, remaining inventory, and provenance notes:
+[`../ANNOUNCEMENT_HUD_NORMALIZATION_2026-11-28.md`](../ANNOUNCEMENT_HUD_NORMALIZATION_2026-11-28.md).
+
 The [possession survey](../../analysis/development/rainmaker/possession_survey/README.md) contains timestamped
 English/Japanese review crops, the operator-confirmed state contract, and
 development limitations for the Rainmaker-specific message reader and state
