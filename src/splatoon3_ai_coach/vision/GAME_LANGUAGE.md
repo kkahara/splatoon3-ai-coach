@@ -1,9 +1,10 @@
 # Game-language probe (Phase 1)
 
-The recording's game UI language (`en` / `ja`) is detected once per analysis
-by a bounded pre-scan, `vision/game_language.py::probe_game_language`, before
-any language-dependent detector is constructed. It is **not** the
-coaching/report language and is never supplied by a user.
+The recording's game UI language (`en` / `ja` / `fr` / `es`) is detected once
+per analysis by a bounded pre-scan,
+`vision/game_language.py::probe_game_language`, before any language-dependent
+detector is constructed. It is **not** the coaching/report language and is
+never supplied by a user.
 
 Status: Gate 1 (intro) and Gate 2 (gameplay callout) are characterized on the
 permitted local corpus below. Gate 2 is a fallback still being characterized;
@@ -11,7 +12,7 @@ neither gate is called validated by unit tests passing.
 
 ## Contract
 
-- Output is `en`, `ja` or `unknown`. Nothing defaults to a language.
+- Output is `en`, `ja`, `fr`, `es`, or `unknown`. Nothing defaults to a language.
 - The first accepted observation establishes the language and stops decoding.
 - Absence of a cue is never evidence of a language.
 - `unknown` writes `game_language.json` (diagnostics) and fails the analysis
@@ -38,6 +39,14 @@ Both gates use the sealed `vision/match_intro.py` primitives externally
 accepts only when `best >= threshold` **and** `best - best_other_language >=
 margin`. Rejections: `below_threshold`, `ambiguous_margin`, `no_templates`.
 
+**Template capture height.** Gate 1/2 templates must be crops from frames at
+`game_language.reference_height` (1080). The matcher scales by
+`frame_height / reference_height`, so a template cut from a 720p recording and
+stored without upscaling to 1080-equivalent is shrunk again on 720p video and
+fails Gate 1 (observed on several FR/ES battle-mode packs). When adding
+templates from a 720p source, upscale by `1080/720` before saving under
+`match_intro/<lang>/battle_modes/` or `lang/<lang>/`.
+
 Phase comes from `TimerDetector` + `MatchPhaseFuser` on the probe's own decode
 (same `VideoLoader` bounds and `FrameSampler(1 / hud_cadence_fps)` as the main
 scan, so frame indices match). A timer read above the longest battle clock
@@ -48,7 +57,7 @@ that way).
 
 | Gate | Cue | Frames observed | Closes |
 |------|-----|-----------------|--------|
-| 1 `intro_mode` | Localized battle-mode label, 5 modes x 2 languages (`match_intro.template_dir/<lang>/battle_modes/`) | Before the first `in_match` frame and before `intro_deadline_seconds` | `accepted`, `in_match`, `deadline`, `video_ended` |
+| 1 `intro_mode` | Localized battle-mode label, 5 modes × supported languages (`match_intro.template_dir/<lang>/battle_modes/`) | Before the first `in_match` frame and before `intro_deadline_seconds` | `accepted`, `in_match`, `deadline`, `video_ended` |
 | 2 `gameplay_callout` | Bottom-left D-pad signal label (`game_language.template_dir/<lang>/come_on.png`) | Only after Gate 1 closed without acceptance; eligible = `in_match` with a usable timer read | `accepted`, observation bound, live-seconds bound, no-live-frames bound, `video_ended` |
 
 The Gate 2 cue is the persistent D-pad "this way" label: JA カモン, EN

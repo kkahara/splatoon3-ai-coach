@@ -97,8 +97,8 @@ def test_language_dependent_detectors_have_no_default_language(name: str) -> Non
     with pytest.raises(VisionError, match="unset"):
         make(language=None)
     with pytest.raises(VisionError, match="Unsupported game language"):
-        make(language="fr")
-    for language in (VisionLanguage.EN, "ja"):
+        make(language="de")
+    for language in (VisionLanguage.EN, "ja", "fr", "es"):
         detector = make(language=language)
         if hasattr(detector, "language"):
             assert detector.language == VisionLanguage(language).value
@@ -110,12 +110,12 @@ def test_match_intro_has_no_default_and_never_falls_back_to_english() -> None:
     config = load_config(default_config_path()).vision.match_intro
     with pytest.raises(TypeError, match="language"):
         MatchIntroDetector(config)  # type: ignore[call-arg]
-    for unusable in (None, "fr"):
+    for unusable in (None, "de"):
         detector = MatchIntroDetector(config, language=unusable)  # type: ignore[arg-type]
         assert detector._mode_templates == {} and detector._stage_templates == {}
-    en = MatchIntroDetector(config, language="en")
-    ja = MatchIntroDetector(config, language=VisionLanguage.JA)
-    assert en._mode_templates and ja._mode_templates
+    for language in ("en", "ja", "fr", "es"):
+        detector = MatchIntroDetector(config, language=language)
+        assert detector._mode_templates
 
 
 def test_respawn_requires_an_explicit_ocr_pack() -> None:
@@ -139,7 +139,7 @@ def test_ocr_pack_never_falls_back_to_english(timer_template_dir: Path) -> None:
 def test_invalid_language_is_rejected(timer_template_dir: Path) -> None:
     with pytest.raises(ValidationError):
         VisionConfig(
-            language="fr",  # type: ignore[arg-type]
+            language="de",  # type: ignore[arg-type]
             timer=TimerDetectorConfig(
                 roi=(0.0, 0.0, 1.0, 1.0),
                 template_dir=timer_template_dir,

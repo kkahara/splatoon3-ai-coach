@@ -22,6 +22,8 @@ class VisionLanguage(StrEnum):
 
     EN = "en"
     JA = "ja"
+    FR = "fr"
+    ES = "es"
 
 
 class VideoConfig(BaseModel):
@@ -844,6 +846,8 @@ class VisionOcrConfig(BaseModel):
         default_factory=lambda: {
             VisionLanguage.EN.value: "eng",
             VisionLanguage.JA.value: "jpn",
+            VisionLanguage.FR.value: "fra",
+            VisionLanguage.ES.value: "spa",
         }
     )
 

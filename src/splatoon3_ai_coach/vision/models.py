@@ -486,11 +486,11 @@ class GameLanguageCueReading(BaseModel):
 
     kind: Literal["game_language"] = "game_language"
     gate: GameLanguageGate
-    candidate_language: Literal["en", "ja"] | None = None
+    candidate_language: Literal["en", "ja", "fr", "es"] | None = None
     cue_id: str | None = None
     template_path: str | None = None
     score: float = Field(default=0.0, ge=-1, le=1)
-    runner_up_language: Literal["en", "ja"] | None = None
+    runner_up_language: Literal["en", "ja", "fr", "es"] | None = None
     runner_up_score: float | None = Field(default=None, ge=-1, le=1)
     accepted: bool = False
     rejection: GameLanguageRejection | None = None
@@ -811,7 +811,7 @@ class AnalysisIdentity(BaseModel):
     # Game language that selected detector templates (the detected language
     # since automatic detection); also hashed into vision_config_sha256.
     # Required: only VisionManifest's legacy reader fills it for old artifacts.
-    language: Literal["en", "ja"]
+    language: Literal["en", "ja", "fr", "es"]
     # Set when state_snapshots / game_events were re-fused from the stored
     # frame_results: hash of the config whose fusion and event settings produced
     # them. vision_config_sha256 still describes the run that made the readings.
@@ -935,7 +935,7 @@ class GameLanguageResult(BaseModel):
     Detailed per-frame attempts live in ``game_language.json``.
     """
 
-    language: Literal["en", "ja", "unknown"]
+    language: Literal["en", "ja", "fr", "es", "unknown"]
     source: Literal["intro_mode", "gameplay_callout", "none"]
     termination: Literal[
         "intro_accepted", "callout_accepted", "fallback_limit", "video_ended"
