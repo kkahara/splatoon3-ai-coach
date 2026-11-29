@@ -834,7 +834,7 @@ def _analysis_language(raw: dict[str, Any]) -> str | None:
     if not isinstance(analysis, dict):
         return None
     language = analysis.get("language")
-    if language in {"en", "ja"}:
+    if language in {"en", "ja", "fr", "es"}:
         return str(language)
     return None
 

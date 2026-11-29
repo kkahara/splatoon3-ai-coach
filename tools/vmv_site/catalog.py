@@ -39,7 +39,11 @@ def summarize_run(store: PlatformStore, run_id: str) -> RunSummary:
     link = store.read_link(run_id) or {}
     video_id = link.get("video_id")
     video_path = resolve_run_video(store, run_id, video_id)
-    language = analysis.get("language") if analysis.get("language") in {"en", "ja"} else None
+    language = (
+        analysis.get("language")
+        if analysis.get("language") in {"en", "ja", "fr", "es"}
+        else None
+    )
     duration = timing.get("video_duration_seconds")
     frames = timing.get("cadence_frame_count")
     created = None

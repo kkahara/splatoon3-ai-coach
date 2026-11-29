@@ -61,7 +61,7 @@ EXCLUDED_TOKENS = (
     "2026-10-24",
 )
 NON_GAMEPLAY_WORDS = ("review", "preview", "timeline", "topdown")
-PREFIX_LABELS = {"en": "en", "ja": "ja", "jp": "ja", "fr": "fr"}
+PREFIX_LABELS = {"en": "en", "ja": "ja", "jp": "ja", "fr": "fr", "es": "es"}
 # Earlier runs of this recording were recorded as ja; never trust its prefix.
 CONFLICTED_LABELS = {"en-2026-07-05 17-34-46"}
 # Filename prefix contradicted by the on-screen UI, checked by eye on the intro
