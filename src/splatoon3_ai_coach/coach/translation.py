@@ -14,7 +14,7 @@ from typing import Literal
 from splatoon3_ai_coach.coach.llm_client import LLMProvider
 from splatoon3_ai_coach.coach.prompts import load_translation_prompt
 
-TranslationLocale = Literal["ja"]
+TranslationLocale = Literal["ja", "fr", "es"]
 
 
 def translate_coaching(
