@@ -20,8 +20,16 @@ def load_system_prompt(*, roster_evidence: bool = False) -> str:
     return f"{base.rstrip()}\n\n{_read('coach_roster.txt')}"
 
 
+_TRANSLATION_PROMPTS = {
+    "ja": "coach_translate_ja.txt",
+    "fr": "coach_translate_fr.txt",
+    "es": "coach_translate_es.txt",
+}
+
+
 def load_translation_prompt(locale: str) -> str:
-    """Return the localization system prompt for ``locale`` (only ``ja`` exists)."""
-    if locale != "ja":
+    """Return the localization system prompt for a supported display locale."""
+    name = _TRANSLATION_PROMPTS.get(locale)
+    if name is None:
         raise ValueError(f"No translation prompt for locale {locale!r}")
-    return _read("coach_translate_ja.txt")
+    return _read(name)
