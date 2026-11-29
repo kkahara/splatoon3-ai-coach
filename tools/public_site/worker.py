@@ -77,6 +77,11 @@ def analyze_argv(settings: PublicSettings, video: Path, out: Path) -> list[str]:
     ]
 
 
+def vision_analysis_complete(analysis: Path) -> bool:
+    """True when analyze left a usable game-language reading in the manifest."""
+    return detected_game_language(analysis) is not None
+
+
 def detected_game_language(analysis: Path) -> GameLanguage | None:
     """Detected game language recorded by a successful analyze, else None.
 
@@ -368,13 +373,22 @@ class PublicWorker:
             )
             return
         analysis = self.settings.root / "analysis" / submission.id
-        try:
-            _remove_tree(analysis)
-        except OSError:
-            logger.exception("stale analysis cleanup failed for submission {}", submission.id)
-            self._fail(submission, ANALYSIS_FAILED, stage=Stage.ANALYZE)
-            return
-        analysis.mkdir(parents=True, exist_ok=True)
+        resume = (
+            submission.analysis_dir is not None
+            and Path(submission.analysis_dir).resolve() == analysis.resolve()
+            and vision_analysis_complete(analysis)
+        )
+        if not resume:
+            try:
+                _remove_tree(analysis)
+            except OSError:
+                logger.exception(
+                    "stale analysis cleanup failed for submission {}",
+                    submission.id,
+                )
+                self._fail(submission, ANALYSIS_FAILED, stage=Stage.ANALYZE)
+                return
+            analysis.mkdir(parents=True, exist_ok=True)
         submission.analysis_dir = str(analysis)
         self._save(submission)
         dest = analysis / Path(video.object_key).name
@@ -399,19 +413,29 @@ class PublicWorker:
                 path.unlink()
             return
         try:
-            self._stages(submission, analysis, path)
+            self._stages(submission, analysis, path, skip_analyze=resume)
         finally:
             if temporary and path.is_file():
                 path.unlink()
 
-    def _stages(self, submission: Submission, analysis: Path, video: Path) -> None:
-        code = self._stage(submission, Stage.ANALYZE, analyze_argv(self.settings, video, analysis))
-        if code == GAME_LANGUAGE_UNDETERMINED_EXIT_CODE:
-            self._fail(submission, GAME_LANGUAGE_UNDETERMINED, stage=Stage.ANALYZE)
-            return
-        if code:
-            self._fail(submission, ANALYSIS_FAILED, stage=Stage.ANALYZE)
-            return
+    def _stages(
+        self,
+        submission: Submission,
+        analysis: Path,
+        video: Path,
+        *,
+        skip_analyze: bool = False,
+    ) -> None:
+        if not skip_analyze:
+            code = self._stage(
+                submission, Stage.ANALYZE, analyze_argv(self.settings, video, analysis)
+            )
+            if code == GAME_LANGUAGE_UNDETERMINED_EXIT_CODE:
+                self._fail(submission, GAME_LANGUAGE_UNDETERMINED, stage=Stage.ANALYZE)
+                return
+            if code:
+                self._fail(submission, ANALYSIS_FAILED, stage=Stage.ANALYZE)
+                return
         game_language = detected_game_language(analysis)
         if game_language is None:
             self._fail(

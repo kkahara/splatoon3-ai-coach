@@ -1,4 +1,4 @@
-"""Player-facing evidence lines: one English and one Japanese rendering per key.
+"""Player-facing evidence lines: one rendering per key for each display locale.
 
 Lines are built from structured evidence (stored claim values, coach input
 fields), never by parsing English. Roster and score factors use their saved
@@ -12,12 +12,13 @@ pre-death observation is never worded as post-death (or the reverse).
 from __future__ import annotations
 
 import math
+import re
 from typing import Literal
 
-from public_site.models import EvidenceLine
+from public_site.models import CoachingMoment, EvidenceLine, MomentEvidence
 from splatoon3_ai_coach.coach.observation_facts import rounded_percent
 
-EvidenceLocale = Literal["en", "ja"]
+EvidenceLocale = Literal["en", "ja", "fr", "es"]
 FACTOR_PREFIX = "factor."
 
 _TIMINGS = ("before_death", "at_death", "after_death")
@@ -26,100 +27,158 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
     "special.ready": {
         "en": "Special was ready.",
         "ja": "スペシャルが溜まっていました。",
+        "fr": "La spéciale était prête.",
+        "es": "La especial estaba lista.",
     },
     "special.unconfirmed": {
         "en": "Special readiness just before the death was not confirmed.",
         "ja": "デスの直前にスペシャルが溜まっていたかは確認できませんでした。",
+        "fr": "Impossible de confirmer si la spéciale était prête juste avant la mort.",
+        "es": "No se pudo confirmar si la especial estaba lista justo antes de la muerte.",
     },
     "special.not_ready": {
         "en": "Special was not ready just before the death.",
         "ja": "デスの直前、スペシャルは溜まっていませんでした。",
+        "fr": "La spéciale n'était pas prête juste avant la mort.",
+        "es": "La especial no estaba lista justo antes de la muerte.",
     },
     "special.not_observed": {
         "en": "The special gauge was not visible just before the death.",
         "ja": "デスの直前はスペシャルゲージが見えていませんでした。",
+        "fr": "La jauge spéciale n'était pas visible juste avant la mort.",
+        "es": "El medidor de especial no era visible justo antes de la muerte.",
     },
     "map.unknown_around_death": {
         "en": "Map-check evidence was unavailable around this death.",
         "ja": "このデス前後のマップ確認は判定できませんでした。",
+        "fr": "Les preuves de consultation de la carte n'étaient pas disponibles autour de cette mort.",
+        "es": "La evidencia de revisión del mapa no estaba disponible en torno a esta muerte.",
     },
     "map.unknown_for_video": {
         "en": "Map-check evidence was unavailable for this video.",
         "ja": "この動画ではマップ確認の有無を判定できませんでした。",
+        "fr": "Les preuves de consultation de la carte n'étaient pas disponibles pour cette vidéo.",
+        "es": "La evidencia de revisión del mapa no estaba disponible para este vídeo.",
     },
     "map.not_observed": {
         "en": "No map check observed before death",
         "ja": "デス前のマップ確認は見られませんでした。",
+        "fr": "Aucune consultation de la carte observée avant la mort",
+        "es": "No se observó ninguna revisión del mapa antes de la muerte",
     },
     "map.observed": {
         "en": "A map check was observed before this death.",
         "ja": "このデスの前にマップ確認が見られました。",
+        "fr": "Une consultation de la carte a été observée avant cette mort.",
+        "es": "Se observó una revisión del mapa antes de esta muerte.",
     },
     "map.observed_seconds_before": {
         "en": "Last observed map check: {seconds}s before death",
         "ja": "最後のマップ確認: デスの{seconds}秒前",
+        "fr": "Dernière consultation de la carte observée : {seconds}s avant la mort",
+        "es": "Última revisión del mapa observada: {seconds}s antes de la muerte",
     },
     "recovery.map_checked": {
         "en": "The player checked the map during recovery.",
         "ja": "復帰待ちの間にマップを確認しています。",
+        "fr": "Le joueur a consulté la carte pendant la récupération.",
+        "es": "El jugador revisó el mapa durante la recuperación.",
     },
     "recovery.out_of_play_game_clock": {
         "en": "{seconds}s out of play (game clock)",
         "ja": "{seconds}秒間 戦線離脱（試合時間）",
+        "fr": "{seconds}s hors jeu (temps de match)",
+        "es": "{seconds}s fuera de juego (reloj de partida)",
     },
     "recovery.out_of_play": {
         "en": "{seconds}s out of play",
         "ja": "{seconds}秒間 戦線離脱",
+        "fr": "{seconds}s hors jeu",
+        "es": "{seconds}s fuera de juego",
     },
     "recovery.until_respawn_game_clock": {
         "en": "{seconds}s until respawn (game clock)",
         "ja": "復帰まで{seconds}秒（試合時間）",
+        "fr": "{seconds}s jusqu'au retour (temps de match)",
+        "es": "{seconds}s hasta el reaparecer (reloj de partida)",
     },
     "recovery.until_respawn": {
         "en": "{seconds}s until respawn",
         "ja": "復帰まで{seconds}秒",
+        "fr": "{seconds}s jusqu'au retour",
+        "es": "{seconds}s hasta el reaparecer",
     },
     "roster.unreliable": {
         "en": "Roster information around this death was unreliable.",
         "ja": "このデス前後の人数情報は信頼できませんでした。",
+        "fr": "Les informations d'effectif autour de cette mort n'étaient pas fiables.",
+        "es": "La información de plantilla en torno a esta muerte no era fiable.",
     },
     "roster.unavailable": {
         "en": "No roster information was available.",
         "ja": "人数の情報はありませんでした。",
+        "fr": "Aucune information d'effectif n'était disponible.",
+        "es": "No había información de plantilla disponible.",
     },
     "roster.at_death_counts": {
         "en": "Roster at death: {ally}v{opponent}.",
         "ja": "デス時の人数: 味方{ally} 対 相手{opponent}。",
+        "fr": "Effectif à la mort : {ally}v{opponent}.",
+        "es": "Plantilla en la muerte: {ally}v{opponent}.",
     },
     "observed_roster.before_death": {
         "en": "Just before the death, {ally} {ally_noun} and {opponent} "
         "{opponent_noun} were alive.",
         "ja": "デス直前の生存人数は、味方{ally}人、相手{opponent}人でした。",
+        "fr": "Juste avant la mort, {ally} {ally_noun} et {opponent} "
+        "{opponent_noun} étaient en vie.",
+        "es": "Justo antes de la muerte, {ally} {ally_noun} y {opponent} "
+        "{opponent_noun} estaban vivos.",
     },
     "observed_roster.at_death": {
         "en": "At the death, {ally} {ally_noun} and {opponent} {opponent_noun} "
         "were alive.",
         "ja": "デス時の生存人数は、味方{ally}人、相手{opponent}人でした。",
+        "fr": "Au moment de la mort, {ally} {ally_noun} et {opponent} "
+        "{opponent_noun} étaient en vie.",
+        "es": "En el momento de la muerte, {ally} {ally_noun} y {opponent} "
+        "{opponent_noun} estaban vivos.",
     },
     "observed_roster.after_death": {
         "en": "Shortly after the death, {ally} {ally_noun} and {opponent} "
         "{opponent_noun} were alive.",
         "ja": "デス直後の生存人数は、味方{ally}人、相手{opponent}人でした。",
+        "fr": "Peu après la mort, {ally} {ally_noun} et {opponent} "
+        "{opponent_noun} étaient en vie.",
+        "es": "Poco después de la muerte, {ally} {ally_noun} y {opponent} "
+        "{opponent_noun} estaban vivos.",
     },
     "observed_roster.offset_before_death": {
         "en": "{seconds} {seconds_unit} before the death, {ally} {ally_noun} and "
         "{opponent} {opponent_noun} were alive.",
         "ja": "デスの{seconds}秒前、味方{ally}人、相手{opponent}人が生存していました。",
+        "fr": "{seconds} {seconds_unit} avant la mort, {ally} {ally_noun} et "
+        "{opponent} {opponent_noun} étaient en vie.",
+        "es": "{seconds} {seconds_unit} antes de la muerte, {ally} {ally_noun} y "
+        "{opponent} {opponent_noun} estaban vivos.",
     },
     "observed_roster.offset_after_death": {
         "en": "{seconds} {seconds_unit} after the death, {ally} {ally_noun} and "
         "{opponent} {opponent_noun} were alive.",
         "ja": "デスの{seconds}秒後、味方{ally}人、相手{opponent}人が生存していました。",
+        "fr": "{seconds} {seconds_unit} après la mort, {ally} {ally_noun} et "
+        "{opponent} {opponent_noun} étaient en vie.",
+        "es": "{seconds} {seconds_unit} después de la muerte, {ally} {ally_noun} y "
+        "{opponent} {opponent_noun} estaban vivos.",
     },
     "score.pre_death": {
         "en": "Before the death, the remaining counts were {ally} for allies "
         "and {opponent} for opponents.",
         "ja": "デス前の残りカウントは、味方{ally}、相手{opponent}でした。",
+        "fr": "Avant la mort, les comptes restants étaient de {ally} pour les "
+        "alliés et de {opponent} pour les adversaires.",
+        "es": "Antes de la muerte, los conteos restantes eran {ally} para "
+        "aliados y {opponent} para rivales.",
     },
     "observed_ink.before_death": {
         "en": "Before the death, detectable ink covered {coverage} of the "
@@ -127,6 +186,12 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "{opponent} to the opposing team.",
         "ja": "デス前に、観測対象のマップ範囲の{coverage}で塗りが検出されました。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "Avant la mort, l'encre détectable couvrait {coverage} de la zone "
+        "de carte mesurée. De cette encre, {ally} appartenait à votre équipe "
+        "et {opponent} à l'équipe adverse.",
+        "es": "Antes de la muerte, la tinta detectable cubría el {coverage} del "
+        "área de mapa medida. De esa tinta, el {ally} pertenecía a tu equipo "
+        "y el {opponent} al equipo rival.",
     },
     "observed_ink.at_death": {
         "en": "At the death, detectable ink covered {coverage} of the measured "
@@ -134,6 +199,12 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "to the opposing team.",
         "ja": "デス時に、観測対象のマップ範囲の{coverage}で塗りが検出されました。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "Au moment de la mort, l'encre détectable couvrait {coverage} de "
+        "la zone de carte mesurée. De cette encre, {ally} appartenait à votre "
+        "équipe et {opponent} à l'équipe adverse.",
+        "es": "En el momento de la muerte, la tinta detectable cubría el "
+        "{coverage} del área de mapa medida. De esa tinta, el {ally} "
+        "pertenecía a tu equipo y el {opponent} al equipo rival.",
     },
     "observed_ink.after_death": {
         "en": "After the death, detectable ink covered {coverage} of the "
@@ -141,6 +212,12 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "{opponent} to the opposing team.",
         "ja": "デス後に、観測対象のマップ範囲の{coverage}で塗りが検出されました。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "Après la mort, l'encre détectable couvrait {coverage} de la zone "
+        "de carte mesurée. De cette encre, {ally} appartenait à votre équipe "
+        "et {opponent} à l'équipe adverse.",
+        "es": "Después de la muerte, la tinta detectable cubría el {coverage} "
+        "del área de mapa medida. De esa tinta, el {ally} pertenecía a tu "
+        "equipo y el {opponent} al equipo rival.",
     },
     "observed_ink.offset_after_death": {
         "en": "{seconds} {seconds_unit} after the death, detectable ink "
@@ -148,6 +225,13 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "belonged to your team and {opponent} to the opposing team.",
         "ja": "デスの{seconds}秒後に、観測対象のマップ範囲の{coverage}で塗りが検出されました。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "{seconds} {seconds_unit} après la mort, l'encre détectable "
+        "couvrait {coverage} de la zone de carte mesurée. De cette encre, "
+        "{ally} appartenait à votre équipe et {opponent} à l'équipe adverse.",
+        "es": "{seconds} {seconds_unit} después de la muerte, la tinta "
+        "detectable cubría el {coverage} del área de mapa medida. De esa "
+        "tinta, el {ally} pertenecía a tu equipo y el {opponent} al equipo "
+        "rival.",
     },
     "observed_ink_unavailable.before_death": {
         "en": "Before the death, the map observation did not include a "
@@ -155,6 +239,12 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "to your team and {opponent} to the opposing team.",
         "ja": "デス前のマップ観測では、塗りの範囲を測定できませんでした。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "Avant la mort, l'observation de la carte n'incluait pas de "
+        "valeur mesurable de couverture d'encre. De l'encre détectée, {ally} "
+        "appartenait à votre équipe et {opponent} à l'équipe adverse.",
+        "es": "Antes de la muerte, la observación del mapa no incluía un valor "
+        "medible de cobertura de tinta. De la tinta detectada, el {ally} "
+        "pertenecía a tu equipo y el {opponent} al equipo rival.",
     },
     "observed_ink_unavailable.at_death": {
         "en": "At the death, the map observation did not include a measurable "
@@ -162,6 +252,12 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "team and {opponent} to the opposing team.",
         "ja": "デス時のマップ観測では、塗りの範囲を測定できませんでした。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "Au moment de la mort, l'observation de la carte n'incluait pas "
+        "de valeur mesurable de couverture d'encre. De l'encre détectée, "
+        "{ally} appartenait à votre équipe et {opponent} à l'équipe adverse.",
+        "es": "En el momento de la muerte, la observación del mapa no incluía "
+        "un valor medible de cobertura de tinta. De la tinta detectada, el "
+        "{ally} pertenecía a tu equipo y el {opponent} al equipo rival.",
     },
     "observed_ink_unavailable.after_death": {
         "en": "After the death, the map observation did not include a "
@@ -169,15 +265,130 @@ EVIDENCE_TEXT: dict[str, dict[EvidenceLocale, str]] = {
         "to your team and {opponent} to the opposing team.",
         "ja": "デス後のマップ観測では、塗りの範囲を測定できませんでした。"
         "検出された塗りのうち、味方は{ally}、相手は{opponent}でした。",
+        "fr": "Après la mort, l'observation de la carte n'incluait pas de "
+        "valeur mesurable de couverture d'encre. De l'encre détectée, {ally} "
+        "appartenait à votre équipe et {opponent} à l'équipe adverse.",
+        "es": "Después de la muerte, la observación del mapa no incluía un "
+        "valor medible de cobertura de tinta. De la tinta detectada, el "
+        "{ally} pertenecía a tu equipo y el {opponent} al equipo rival.",
     },
 }
 
+_LEGACY_FACTOR = "legacy"
+
+# English-only strings persisted before ``MomentEvidence`` was stored in reports.
+_INFER_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(r"^(\d+(?:\.\d+)?)s out of play \(game clock\)$"),
+        "recovery.out_of_play_game_clock",
+    ),
+    (re.compile(r"^(\d+(?:\.\d+)?)s out of play$"), "recovery.out_of_play"),
+    (
+        re.compile(r"^(\d+(?:\.\d+)?)s until respawn \(game clock\)$"),
+        "recovery.until_respawn_game_clock",
+    ),
+    (re.compile(r"^(\d+(?:\.\d+)?)s until respawn$"), "recovery.until_respawn"),
+    (
+        re.compile(
+            r"^(\d+(?:\.\d+)?) seconds? before the death, "
+            r"(\d+) teammates? and (\d+) opponents? were alive\.$"
+        ),
+        "observed_roster.offset_before_death",
+    ),
+    (
+        re.compile(
+            r"^Just before the death, (\d+) teammates? and "
+            r"(\d+) opponents? were alive\.$"
+        ),
+        "observed_roster.before_death",
+    ),
+    (
+        re.compile(
+            r"^At the death, (\d+) teammates? and (\d+) opponents? were alive\.$"
+        ),
+        "observed_roster.at_death",
+    ),
+    (
+        re.compile(
+            r"^Shortly after the death, (\d+) teammates? and "
+            r"(\d+) opponents? were alive\.$"
+        ),
+        "observed_roster.after_death",
+    ),
+    (
+        re.compile(r"^Last observed map check: (\d+(?:\.\d+)?)s before death$"),
+        "map.observed_seconds_before",
+    ),
+]
+
+
+def infer_evidence_line(text: str | None) -> EvidenceLine | None:
+    """Rebuild a structured line from a persisted English evidence string."""
+    if text is None:
+        return None
+    stripped = text.strip()
+    if not stripped:
+        return None
+    for key, locales in EVIDENCE_TEXT.items():
+        english = locales.get("en")
+        if english and "{" not in english and english == stripped:
+            return EvidenceLine(key=key)
+    for pattern, key in _INFER_PATTERNS:
+        match = pattern.fullmatch(stripped)
+        if not match:
+            continue
+        groups = match.groups()
+        if key.startswith("observed_roster."):
+            params: dict[str, str | int | float | None] = {
+                "ally": int(groups[-2]),
+                "opponent": int(groups[-1]),
+            }
+            if key.endswith("offset_before_death"):
+                params["seconds"] = groups[0]
+            return EvidenceLine(key=key, params=params)
+        if key.startswith("recovery."):
+            return EvidenceLine(key=key, params={"seconds": groups[0]})
+        if key == "map.observed_seconds_before":
+            return EvidenceLine(key=key, params={"seconds": groups[0]})
+    return factor_line(_LEGACY_FACTOR, stripped)
+
+
+def infer_moment_evidence(moment: CoachingMoment) -> MomentEvidence | None:
+    """Infer structured evidence for reports stored without ``evidence``."""
+    statements = [
+        line
+        for text in moment.statements
+        if (line := infer_evidence_line(text)) is not None
+    ]
+    context = [
+        line
+        for text in moment.context
+        if (line := infer_evidence_line(text)) is not None
+    ]
+    until = infer_evidence_line(moment.until_active_again)
+    recovery = infer_evidence_line(moment.recovery_context)
+    if not (statements or context or until or recovery):
+        return None
+    return MomentEvidence(
+        statements=statements,
+        context=context,
+        until_active_again=until,
+        recovery_context=recovery,
+    )
+
 
 def render_evidence(line: EvidenceLine, locale: EvidenceLocale) -> str | None:
-    """Text for ``line`` in ``locale``; ``None`` when no rendering exists."""
+    """Text for ``line`` in ``locale``; ``None`` when no rendering exists.
+
+    Japanese never falls back to English (omit the line). French and Spanish
+    prefer their locale strings; unknown keys fall back to English.
+    """
     if line.key.startswith(FACTOR_PREFIX):
         return _factor_text(line, locale)
     template = EVIDENCE_TEXT.get(line.key, {}).get(locale)
+    if template is None and locale in {"fr", "es"}:
+        template = EVIDENCE_TEXT.get(line.key, {}).get("en")
+        locale = "en"
     if template is None:
         return None
     try:
@@ -277,25 +488,58 @@ def _factor_text(line: EvidenceLine, locale: EvidenceLocale) -> str | None:
         return text
     from public_site.localize import template_line
 
-    return template_line(text, locale)
+    localized = template_line(text, locale)
+    if localized is not None:
+        return localized
+    # fr/es keep English until a factor template exists; Japanese omits.
+    if locale in {"fr", "es"}:
+        return text
+    return None
 
 
 def _locale_params(params: dict, locale: EvidenceLocale) -> dict:
-    unavailable = "unavailable" if locale == "en" else "不明"
+    unavailable = {
+        "en": "unavailable",
+        "ja": "不明",
+        "fr": "indisponible",
+        "es": "no disponible",
+    }[locale]
     params = {
         key: unavailable if value is None and key in {"coverage", "ally", "opponent"} else value
         for key, value in params.items()
     }
-    if locale != "en":
+    if locale == "ja":
         return params
-    nouns = {
-        "ally_noun": "teammate" if params.get("ally") == 1 else "teammates",
-        "opponent_noun": "opponent" if params.get("opponent") == 1 else "opponents",
-        "seconds_unit": "second"
-        if params.get("seconds") in (1, 1.0, "1", "1.0")
-        else "seconds",
+    return {**params, **_count_nouns(params, locale)}
+
+
+def _count_nouns(params: dict, locale: EvidenceLocale) -> dict[str, str]:
+    """Plural-aware nouns for English, French and Spanish roster/time wording."""
+    tables = {
+        "en": {
+            "ally": ("teammate", "teammates"),
+            "opponent": ("opponent", "opponents"),
+            "seconds": ("second", "seconds"),
+        },
+        "fr": {
+            "ally": ("coéquipier", "coéquipiers"),
+            "opponent": ("adversaire", "adversaires"),
+            "seconds": ("seconde", "secondes"),
+        },
+        "es": {
+            "ally": ("compañero", "compañeros"),
+            "opponent": ("rival", "rivales"),
+            "seconds": ("segundo", "segundos"),
+        },
     }
-    return {**params, **nouns}
+    table = tables[locale]
+    return {
+        "ally_noun": table["ally"][0 if params.get("ally") == 1 else 1],
+        "opponent_noun": table["opponent"][0 if params.get("opponent") == 1 else 1],
+        "seconds_unit": table["seconds"][
+            0 if params.get("seconds") in (1, 1.0, "1", "1.0") else 1
+        ],
+    }
 
 
 def _timing(values: dict) -> str | None:

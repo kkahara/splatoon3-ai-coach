@@ -46,7 +46,7 @@ class _Translator:
         self.peak = 0
         self._lock = threading.Lock()
 
-    def __call__(self, text: str) -> str:
+    def __call__(self, text: str, locale: str = "ja") -> str:
         with self._lock:
             self.calls.append(text)
             self.in_flight += 1
@@ -56,7 +56,9 @@ class _Translator:
                 time.sleep(self.delay)
             if text in self.fail:
                 raise RuntimeError("provider unavailable")
-            return f"（訳）{text}"
+            if locale == "ja":
+                return f"（訳）{text}"
+            return f"[{locale}] {text}"
         finally:
             with self._lock:
                 self.in_flight -= 1
@@ -64,21 +66,67 @@ class _Translator:
 
 def _seed(analysis: Path, assessments: dict[str, str | None]) -> None:
     """Write coach_inputs + coach_prototype for one death moment per safe id."""
+    from splatoon3_ai_coach.coach.artifacts import (
+        PrototypeIndex,
+        PrototypeIndexEntry,
+        write_assessment_artifacts,
+        write_prototype_index,
+    )
+    from splatoon3_ai_coach.coach.llm_client import CoachingAssessment
+
     inputs = analysis / "coach_inputs"
     prototype = analysis / "coach_prototype"
     inputs.mkdir(parents=True, exist_ok=True)
     prototype.mkdir(parents=True, exist_ok=True)
-    entries = []
+    input_entries = []
+    prototype_entries = []
     for rank, (safe_id, assessment) in enumerate(assessments.items(), start=1):
-        entries.append(index_entry(safe_id, video_time=float(10 * rank), rank=rank))
+        input_entries.append(
+            index_entry(
+                safe_id,
+                video_time=float(10 * rank),
+                rank=rank,
+                selected_for_llm=assessment is not None,
+            )
+        )
         factors = {"factors": [{"active": True, "statement_player": STATEMENT}]}
         coaching = inputs / f"{safe_id}.coaching.json"
         coaching.write_text(json.dumps(factors), encoding="utf-8")
-        if assessment is not None:
-            (prototype / f"{safe_id}.model.output.json").write_text(
-                json.dumps({"assessment": assessment}), encoding="utf-8"
+        if assessment is None:
+            continue
+        output = write_assessment_artifacts(
+            out_dir=prototype,
+            safe_id=safe_id,
+            model_label="model",
+            assessment=CoachingAssessment(assessment=assessment),
+            raw_text=assessment,
+            flags={"hit_count": 0},
+            skipped_llm=False,
+        )
+        prototype_entries.append(
+            PrototypeIndexEntry(
+                **{
+                    k: v
+                    for k, v in index_entry(
+                        safe_id,
+                        video_time=float(10 * rank),
+                        rank=rank,
+                        selected_for_llm=True,
+                    ).items()
+                    if k in PrototypeIndexEntry.model_fields
+                },
+                outputs=[output],
+                primary_output_json=output.output_json,
             )
-    (inputs / "coaching_index.json").write_text(json.dumps(entries), encoding="utf-8")
+        )
+    (inputs / "coaching_index.json").write_text(
+        json.dumps(input_entries), encoding="utf-8"
+    )
+    if prototype_entries:
+        write_prototype_index(
+            prototype,
+            PrototypeIndex(primary_model="model", entries=prototype_entries),
+        )
 
 
 def _snapshot(analysis: Path) -> dict[str, bytes]:
@@ -180,15 +228,19 @@ _PATTERN_SAMPLES = [
     "Two consecutive deaths occurred within 15 seconds.",
     "Two consecutive deaths occurred 7.5 seconds apart.",
     "Two consecutive deaths occurred 12.0 game-clock seconds apart.",
+    "7.5 seconds before the death, 4 teammates and 2 opponents were alive.",
+    "Just before the death, 4 teammates and 2 opponents were alive.",
 ]
 
 
-@pytest.mark.parametrize("line", [*localize._EXACT_JA, *_PATTERN_SAMPLES])
-def test_known_evidence_lines_have_japanese_templates(line: str) -> None:
-    japanese = template_line(line, "ja")
-    assert japanese is not None
-    assert japanese != line
-    assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", japanese)
+@pytest.mark.parametrize("line", [*localize._EXACT, *_PATTERN_SAMPLES])
+@pytest.mark.parametrize("locale", ["ja", "fr", "es"])
+def test_known_evidence_lines_have_locale_templates(line: str, locale: str) -> None:
+    localized = template_line(line, locale)
+    assert localized is not None
+    assert localized != line
+    if locale == "ja":
+        assert re.search(r"[\u3040-\u30ff\u4e00-\u9fff]", localized)
 
 
 def test_unknown_line_falls_back_to_english() -> None:
@@ -196,6 +248,83 @@ def test_unknown_line_falls_back_to_english() -> None:
     assert template_line(line, "ja") is None
     assert localize_line(line, "ja") == line
     assert template_line("Death", "en") is None
+    assert localize_line(line, "fr") == line
+    assert localize_line(line, "es") == line
+
+
+def test_legacy_stored_moment_without_evidence_localizes_match_facts_to_french(
+    tmp_path: Path,
+) -> None:
+    """Verified reports saved before ``evidence`` in PG should still localize bullets."""
+    english = PublicSubmissionResult(
+        moments=[
+            CoachingMoment(
+                scenario_type="death_episode",
+                video_time=10.0,
+                heading="Death — 4:10 remaining",
+                until_active_again="10.0s out of play",
+                context=[
+                    "Special was not ready just before the death.",
+                    "Map-check evidence was unavailable for this video.",
+                    "7.5 seconds before the death, 4 teammates and 2 opponents were alive.",
+                ],
+            )
+        ]
+    )
+    french = localize_result(english, "fr", tmp_path, _Translator()).moments[0]
+    assert french.until_active_again == "10.0s hors jeu"
+    assert french.context[0] == "La spéciale n'était pas prête juste avant la mort."
+    assert "Map-check evidence" not in " ".join(french.context)
+    assert "teammates" not in " ".join(french.context)
+    assert "coéquipiers" in french.context[-1]
+
+
+def test_french_and_spanish_match_evidence_is_localized(tmp_path: Path) -> None:
+    """Match-evidence bullets must not stay English when the UI locale is fr/es."""
+    from public_site.evidence_text import factor_line
+    from public_site.models import EvidenceLine, MomentEvidence
+
+    english = PublicSubmissionResult(
+        moments=[
+            CoachingMoment(
+                scenario_type="death_episode",
+                video_time=10.0,
+                heading="Death — 3:55 remaining",
+                assessment="Stay calm after respawn.",
+                evidence=MomentEvidence(
+                    until_active_again=EvidenceLine(
+                        key="recovery.out_of_play", params={"seconds": "11.0"}
+                    ),
+                    context=[
+                        EvidenceLine(key="special.not_ready"),
+                        EvidenceLine(key="map.unknown_for_video"),
+                        factor_line(
+                            "redeath",
+                            "Two consecutive deaths occurred 17.0 seconds apart.",
+                        ),
+                        EvidenceLine(
+                            key="observed_roster.offset_before_death",
+                            params={"seconds": "0.5", "ally": 2, "opponent": 3},
+                        ),
+                    ],
+                ),
+            )
+        ]
+    )
+    french = localize_result(english, "fr", tmp_path, _Translator()).moments[0]
+    spanish = localize_result(english, "es", tmp_path, _Translator()).moments[0]
+    assert french.heading == "Mort — 3:55 restantes"
+    assert spanish.heading == "Muerte — 3:55 restantes"
+    assert french.until_active_again == "11.0s hors jeu"
+    assert spanish.until_active_again == "11.0s fuera de juego"
+    assert french.context[0] == "La spéciale n'était pas prête juste avant la mort."
+    assert spanish.context[0] == "La especial no estaba lista justo antes de la muerte."
+    assert "Map-check evidence" not in " ".join(french.context)
+    assert "Map-check evidence" not in " ".join(spanish.context)
+    assert "Two consecutive deaths" not in " ".join(french.context)
+    assert "Two consecutive deaths" not in " ".join(spanish.context)
+    assert "teammates" not in " ".join(french.context)
+    assert "teammates" not in " ".join(spanish.context)
 
 
 def test_one_failed_translation_leaves_the_rest_japanese(tmp_path: Path) -> None:
@@ -221,8 +350,8 @@ def test_one_failed_translation_leaves_the_rest_japanese(tmp_path: Path) -> None
 class _CausalTranslator(_Translator):
     """Fake translator that adds a causal claim the English never made."""
 
-    def __call__(self, text: str) -> str:
-        super().__call__(text)
+    def __call__(self, text: str, locale: str = "ja") -> str:
+        super().__call__(text, locale)
         return f"マップを見なかったことがデスの原因です。{text}"
 
 
@@ -397,7 +526,15 @@ def test_locale_switch_uses_the_api_without_rerunning_the_worker(tmp_path: Path)
 def test_unsupported_locale_is_rejected(tmp_path: Path) -> None:
     client = _client(tmp_path, _Translator(), [])
     token = _finished_token(client)
-    assert client.get(f"/api/submissions/{token}?locale=fr").status_code == 422
+    assert client.get(f"/api/submissions/{token}?locale=de").status_code == 422
+
+
+def test_french_locale_is_accepted(tmp_path: Path) -> None:
+    client = _client(tmp_path, _Translator(), [])
+    token = _finished_token(client)
+    response = client.get(f"/api/submissions/{token}?locale=fr")
+    assert response.status_code == 200
+    assert response.json()["locale"] == "fr"
 
 
 _CAUSAL = (

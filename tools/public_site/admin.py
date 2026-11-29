@@ -14,6 +14,11 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field
 
 from public_site.accounts import Account, AccountStore
+from public_site.admin_submission_retry import (
+    retry_failed_upload,
+    submission_retry_snapshot,
+)
+from public_site.errors import RequestRejected
 from public_site.admin_analytics import AnalyticsWindow, require_label
 from public_site.admin_observatory import (
     coaching_report,
@@ -44,6 +49,14 @@ class PageCursor(BaseModel):
     item_id: str = Field(min_length=1, max_length=64)
 
 
+class SubmissionRetryBody(BaseModel):
+    """Operator note for resuming a failed upload submission."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    note: str = Field(min_length=1, max_length=2000)
+
+
 def register_admin_routes(
     app: FastAPI,
     *,
@@ -51,6 +64,8 @@ def register_admin_routes(
     accounts: AccountStore | None,
     telemetry: TelemetryStore | None,
     store: PublicStore,
+    service: Any,
+    worker: Any,
     require_admin: Callable[[Request, AccountStore | None], Account],
 ) -> None:
     """Register the read-only v1 administrator API."""
@@ -101,7 +116,33 @@ def register_admin_routes(
             or (submission is not None and submission.status == "expired")
             else "retained"
         )
+        payload["submission"] = submission_retry_snapshot(settings, submission)
         return payload
+
+    @app.post("/api/admin/requests/{submission_id}/retry")
+    def retry_request(
+        request: Request,
+        body: SubmissionRetryBody,
+        submission_id: str = ApiPath(pattern=r"^[0-9a-f]{32}$"),
+    ) -> dict[str, Any]:
+        actor = require_admin(request, accounts)
+        try:
+            retry_failed_upload(
+                settings=settings,
+                service=service,
+                submission_id=submission_id,
+                actor=actor,
+                note=body.note,
+                is_running=worker.is_running,
+                wake=worker.wake,
+            )
+        except RequestRejected as exc:
+            raise HTTPException(status_code=exc.status, detail=exc.detail) from exc
+        submission = store.get(submission_id)
+        return {
+            "submission_id": submission_id,
+            "submission": submission_retry_snapshot(settings, submission),
+        }
 
     @app.get("/api/admin/users")
     def users_page(

@@ -417,7 +417,7 @@ class SubmissionService:
 
                 cache = published.localized_cache.get(locale)
                 if isinstance(cache, dict) and cache.get("entries"):
-                    return apply_localized_cache(result, cache)
+                    return apply_localized_cache(result, cache, locale)
                 seed = None
                 if isinstance(cache, dict):
                     raw = cache.get("entries")
@@ -429,7 +429,7 @@ class SubmissionService:
                     self.translator,
                     seed_cache=seed,
                 )
-                entries = extract_localized_cache(result, localized)
+                entries = extract_localized_cache(result, localized, locale)
                 if entries:
                     self.report_store.merge_localized_cache(
                         submission.id,

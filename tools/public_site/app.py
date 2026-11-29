@@ -360,6 +360,8 @@ def create_app(
         accounts=accounts,
         telemetry=telemetry,
         store=store,
+        service=service,
+        worker=worker,
         require_admin=_required_admin,
     )
     _mount_ui(app, settings, service)

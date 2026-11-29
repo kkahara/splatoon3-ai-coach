@@ -176,6 +176,30 @@ def test_requeue_changes_only_a_failed_record_and_keeps_notices(site) -> None:  
     assert store.requeue_failed(created["submission_id"], NOW) is None
 
 
+def test_preserve_requeue_keeps_analysis_dir(site) -> None:  # noqa: F811
+    created = _verified(site)
+    claimed = _claim(site)
+    assert claimed is not None
+    site.app.state.worker.recover()
+    failed = site.app.state.service.store.get(created["submission_id"])
+    analysis_dir = failed.analysis_dir or str(_analysis(site, created))
+    (_analysis(site, created) / "vision_manifest.json").write_text(
+        '{"game_language": {"language": "en"}}'
+    )
+    store = site.app.state.service.store
+    queued = store.requeue_failed_preserve_analysis(created["submission_id"], analysis_dir, NOW)
+    assert queued is not None
+    assert queued.analysis_dir == analysis_dir
+    assert queued.status == "queued"
+
+    def mark_failed_again(item: Submission) -> None:
+        item.status = "failed"
+
+    store.update(created["submission_id"], mark_failed_again)
+    wiped = store.requeue_failed(created["submission_id"], NOW)
+    assert wiped is not None and wiped.analysis_dir is None
+
+
 def test_is_running_tracks_the_job_thread_until_its_cleanup_ends(
     site, monkeypatch  # noqa: F811
 ) -> None:

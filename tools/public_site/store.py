@@ -299,6 +299,33 @@ class PublicStore:
         updated = self.update(submission_id, requeue)
         return updated if changed else None
 
+    def requeue_failed_preserve_analysis(
+        self, submission_id: str, analysis_dir: str, now: str
+    ) -> Submission | None:
+        """Queue a failed submission again while keeping an on-disk vision tree.
+
+        The caller must hold ``claim_guard`` and have checked that no job thread
+        still owns the submission. ``analysis_dir`` must be the canonical path
+        for the submission under this store's root.
+        """
+        changed: list[bool] = []
+
+        def requeue(current: Submission) -> None:
+            if current.status != "failed":
+                return
+            current.status = "queued"
+            current.step = "queued"
+            current.error = None
+            current.outcome = None
+            current.analysis_dir = analysis_dir
+            current.worker_id = None
+            current.processing_started_at = None
+            current.updated_at = now
+            changed.append(True)
+
+        updated = self.update(submission_id, requeue)
+        return updated if changed else None
+
     def rate_path(self) -> Path:
         """JSON file of IP hashes and recent timestamps."""
         return self.root / "rate_limits.json"
