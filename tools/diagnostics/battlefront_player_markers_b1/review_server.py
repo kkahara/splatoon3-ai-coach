@@ -240,6 +240,28 @@ def latest_annotation(directory: Path, frame_id: str) -> dict | None:
     return json.loads(paths[-1].read_text(encoding="utf-8")) if paths else None
 
 
+def _annotation_matches_source(
+    annotation: dict,
+    frame: dict,
+    selected: dict | None = None,
+) -> bool:
+    """True when a completed annotation is bound to this source frame identity."""
+    if not annotation.get("frame_complete"):
+        return False
+    if annotation.get("frame_id") != frame.get("frame_id"):
+        return False
+    if annotation.get("source_frame_sha256") != frame.get("image_sha256"):
+        return False
+    if selected is None:
+        return True
+    if annotation.get("source_frame_sha256") != selected.get("source_frame_sha256"):
+        return False
+    recording = selected.get("recording_sha256")
+    if recording and annotation.get("source_recording_sha256") not in {None, recording}:
+        return False
+    return True
+
+
 def image_to_map_point(manifest: dict, image_xy: list[float]) -> list[float] | None:
     """Transform an image point with the reviewed registration when in-stage."""
     stage = manifest["stage"]

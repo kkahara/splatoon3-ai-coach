@@ -1,0 +1,54 @@
+{
+  "experiment_id": "craft_d2_geometry_v1",
+  "d1_candidate_settings": {
+    "map_crop": true,
+    "mask_outside_quad": false,
+    "max_side": 1280
+  },
+  "localization_tolerance_px": 24,
+  "holdout_excluded": [150.0, 160.0],
+  "temporal_filtering": false,
+  "configurations": {
+    "A_d1_baseline": {
+      "search": {"x_pad": 48, "y_above": 4, "y_below": 72},
+      "shape": "baseline_structure_detector",
+      "use_legacy_search": true
+    },
+    "B_expand_vertical": {
+      "search": {"x_pad": 48, "y_above": 4, "y_below": 120},
+      "shape": "baseline"
+    },
+    "C_expand_vertical_horizontal": {
+      "search": {"x_pad": 80, "y_above": 6, "y_below": 120},
+      "shape": "baseline"
+    },
+    "D_expand_relaxed_shape": {
+      "search": {"x_pad": 80, "y_above": 6, "y_below": 120},
+      "shape": {
+        "width_min": 5,
+        "width_max": 48,
+        "height_min": 5,
+        "height_max": 40,
+        "approx_eps": 0.12,
+        "top_width_over_height": [0.45, 2.2],
+        "tip_min_vertical_fraction": 0.3,
+        "allow_quad_approx": true
+      }
+    },
+    "E_best_with_team": {
+      "base": "best_of_A_to_D",
+      "use_team_evidence": true,
+      "require_team": false
+    },
+    "E_best_without_team": {
+      "base": "best_of_A_to_D",
+      "use_team_evidence": false,
+      "require_team": false
+    },
+    "E_best_require_team": {
+      "base": "best_of_A_to_D",
+      "use_team_evidence": true,
+      "require_team": true
+    }
+  }
+}

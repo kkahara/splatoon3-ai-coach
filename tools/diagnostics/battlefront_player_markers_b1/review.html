@@ -24,6 +24,7 @@
 </div>
 <div class="controls">
 <button id="pan">Pan map</button><button id="zoomOut">− Zoom</button><button id="zoomIn">+ Zoom</button><button id="fit">Fit frame</button>
+<button id="copyPrev" title="Load the previous frame's marks as an unsaved draft">Copy previous frame</button>
 <button id="undo">Undo</button><button id="delete" class="danger">Delete selected mark</button>
 </div>
 <div id="viewer" class="viewer"><div id="stage" class="stage"><img id="img" alt="Clean source gameplay map"><svg id="svg" viewBox="0 0 1920 1080"></svg></div></div>
@@ -65,6 +66,21 @@ document.querySelectorAll('[data-team]').forEach(button=>button.onclick=()=>{cur
 document.querySelector('#uncertain').onchange=event=>{if(selectedId){copyPoints();points.find(p=>p.id===selectedId).identity_uncertain=event.target.checked;markChanged();render()}};
 document.querySelector('#delete').onclick=()=>{if(!selectedId)return;copyPoints();points=points.filter(p=>p.id!==selectedId);selectedId=null;markChanged();render()};
 document.querySelector('#undo').onclick=()=>{if(!undoStack.length)return;points=JSON.parse(undoStack.pop());selectedId=null;markChanged();render()};
+document.querySelector('#copyPrev').onclick=async()=>{
+  if(currentIndex<=0){document.querySelector('#saveStatus').textContent='No previous frame to copy.';return;}
+  const prev=frames[currentIndex-1];
+  const response=await fetch('/api/annotations/'+prev.frame_id);
+  const saved=await response.json();
+  const source=saved.annotations||[];
+  if(!source.length){document.querySelector('#saveStatus').textContent=`Previous frame ${prev.video_time_seconds}s has no marks to copy.`;return;}
+  copyPoints();
+  points=source.map(item=>({id:item.id,image_xy:[...item.image_xy],team:item.team,identity_uncertain:!!item.identity_uncertain}));
+  selectedId=null;
+  nextId=points.reduce((n,p)=>Math.max(n,Number((p.id||'').split('-').at(-1))||0),0)+1;
+  markChanged();
+  render();
+  document.querySelector('#saveStatus').textContent=`Copied ${points.length} mark(s) from ${prev.video_time_seconds}s as an unsaved draft. Nudge as needed, then Save or Frame complete.`;
+};
 document.querySelector('#pan').onclick=()=>{panMode=!panMode;document.querySelector('#pan').classList.toggle('active',panMode);setTransform()};
 document.querySelector('#zoomIn').onclick=()=>zoomAtCenter(1.2);document.querySelector('#zoomOut').onclick=()=>zoomAtCenter(1/1.2);document.querySelector('#fit').onclick=fitFrame;
 function zoomAtCenter(factor){const box=viewer.getBoundingClientRect(),cx=box.width/2,cy=box.height/2,ix=(cx-tx)/scale,iy=(cy-ty)/scale;scale=Math.max(.25,Math.min(4,scale*factor));tx=cx-ix*scale;ty=cy-iy*scale;setTransform()}

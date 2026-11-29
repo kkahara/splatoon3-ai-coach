@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weapon match visual diagnosis</title>
+<style>
+:root{color-scheme:dark;font:15px/1.45 system-ui,sans-serif;background:#101720;color:#edf4fb;--panel:#1a2633;--line:#50677d;--muted:#b8c8d5;--cyan:#74d5ff;--gold:#ffd36f}*{box-sizing:border-box}body{margin:0}main{max-width:1500px;margin:auto;padding:20px}a{color:var(--cyan)}h1{margin:.2rem 0}.intro,.example{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px;margin:14px 0}.muted{color:var(--muted)}.card{border-top:1px solid var(--line);padding:18px 0}.heading{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.badge{border:1px solid var(--line);border-radius:99px;padding:3px 9px}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:12px}.visual{background:#090d12;border:1px solid var(--line);border-radius:8px;padding:8px;text-align:center}.visual img{width:100%;height:240px;object-fit:contain;image-rendering:pixelated;background:#080b10}.visual h3{margin:2px 0 6px}.visual p{margin:5px 0;color:var(--muted);font-size:.87rem}.full{width:100%;max-height:350px;object-fit:contain;background:#080b10;margin-top:12px}.error{color:#ff9aa5}@media(max-width:850px){.grid{grid-template-columns:1fr}.visual img{height:220px}}
+</style>
+</head>
+<body><main>
+<p><a href="/clean-weapon-match-review">Back to proposal review</a></p>
+<h1>Confirmed match visual diagnosis</h1>
+<section class="intro"><p>This page pairs the exact map crop at each human-confirmed proposal with its confirmed clean weapon image and original HUD crop. A location confirmed by both methods appears once with both labels. Similarity scores are shown only as the method's raw ranking scores; they are not probabilities.</p><p id="summary" class="muted">Loading source-pinned examples…</p><p id="error" class="error"></p></section>
+<section id="examples"></section>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+function imagePanel(title,url,description){const section=document.createElement('section');section.className='visual';const heading=document.createElement('h3');heading.textContent=title;const img=document.createElement('img');img.src=url;img.alt=title;const note=document.createElement('p');note.textContent=description;section.append(heading,img,note);return section}
+function render(data){const root=$('#examples');root.replaceChildren();$('#summary').textContent=`${data.records.length} distinct confirmed locations from 3 development frames. Source frames, image assets, and saved review revisions were hash-checked.`;for(const item of data.records){const card=document.createElement('article');card.className='example';const header=document.createElement('div');header.className='heading';const title=document.createElement('h2');title.textContent=`${item.video_time_seconds}s · ${item.weapon_name}`;header.append(title);for(const match of item.confirmed_by){const badge=document.createElement('span');badge.className='badge';badge.textContent=`${match.arm==='clean_templates'?'Clean image':'Raw HUD'} · score ${match.score.toFixed(3)}`;header.append(badge)}const coordinate=document.createElement('p');coordinate.className='muted';coordinate.textContent=`${item.frame_id} · map center (${Math.round(item.center_px[0])}, ${Math.round(item.center_px[1])}) px · ${item.confirmed_by.length>1?'overlapping method hits deduplicated':'single method hit'}`;const grid=document.createElement('div');grid.className='grid';grid.append(imagePanel('Map crop',item.map_crop_url,'Source frame crop around proposal bounds with a small context margin.'),imagePanel('Clean weapon image',item.clean_image_url,`${item.weapon_id} · original transparent PNG.`),imagePanel('Original HUD crop',item.hud_crop_url,`${item.slot_id} · original roster-card crop.`));card.append(header,coordinate,grid);root.append(card)}}
+(async()=>{try{const response=await fetch('/api/clean-weapon-diagnosis');if(!response.ok)throw new Error(`Source validation failed (${response.status}).`);render(await response.json())}catch(error){$('#summary').textContent='Examples are unavailable.';$('#error').textContent=error.message}})();
+</script></body></html>

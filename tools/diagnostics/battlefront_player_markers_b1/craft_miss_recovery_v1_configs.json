@@ -1,0 +1,27 @@
+{
+  "experiment_id": "craft_miss_recovery_v1",
+  "baseline": {
+    "name": "frozen_d1_b_mapcrop",
+    "map_crop": true,
+    "mask_outside_quad": false,
+    "max_side": 1280,
+    "triangle_search": {"x_pad": 48, "y_above": 4, "y_below": 72},
+    "target_recall": 0.44,
+    "target_precision": 0.4
+  },
+  "recovery": {
+    "independent_of_craft": true,
+    "map_aabb": true,
+    "require_stage_polygon": true,
+    "primary_cues": ["triangle_shape_score", "stage_polygon"],
+    "craft_proximity": {
+      "role": "supporting_soft_evidence",
+      "mandatory": false,
+      "radius_px": 80
+    },
+    "craft_generation_miss_radius_px": 80,
+    "shape_thresholds": [0.0, 0.5, 0.65, 0.75, 0.83],
+    "additive_nms_px": 24,
+    "localization_tolerance_px": 24
+  }
+}
