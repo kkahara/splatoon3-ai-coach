@@ -114,7 +114,8 @@ export function formatDate(iso, locale) {
   if (!iso || Number.isNaN(when.getTime())) {
     return null;
   }
-  return new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : "en-US", {
+  const tags = { en: "en-US", ja: "ja-JP", fr: "fr-FR", es: "es-ES" };
+  return new Intl.DateTimeFormat(tags[locale] || "en-US", {
     year: "numeric",
     month: "long",
     day: "numeric",

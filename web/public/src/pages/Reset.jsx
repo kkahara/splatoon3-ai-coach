@@ -1,5 +1,8 @@
 import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
+import { LocaleLink as Link } from "../LocaleLink.jsx";
+import { useLocale } from "../i18n/LocaleContext.jsx";
+import { withLocale } from "../i18n/paths.js";
 import { AccountBar } from "../AccountBar.jsx";
 import { resetPassword } from "../api.js";
 import { useT } from "../i18n/LocaleContext.jsx";
@@ -7,6 +10,7 @@ import { useT } from "../i18n/LocaleContext.jsx";
 export function ResetPage() {
   const { token } = useParams();
   const navigate = useNavigate();
+  const { locale } = useLocale();
   const t = useT();
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -18,7 +22,7 @@ export function ResetPage() {
     setBusy(true);
     try {
       await resetPassword({ token, password });
-      navigate("/");
+      navigate(withLocale(locale, "/"));
     } catch (exc) {
       setError(exc.message);
       setBusy(false);

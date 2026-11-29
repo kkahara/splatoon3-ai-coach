@@ -14,8 +14,10 @@ import {
 import { ReviewCodeForm } from "./ReviewCodeForm.jsx";
 import { useVoucher, VoucherField } from "./VoucherField.jsx";
 import heroBannerEn from "../assets/splatoon3-ai-coach-banner-en.jpg";
+import heroBannerFr from "../assets/splatoon3-ai-coach-banner-fr.jpg";
 import heroBannerJa from "../assets/splatoon3-ai-coach-banner-ja.jpg";
 import { useLocale, useT } from "../i18n/LocaleContext.jsx";
+import { withLocale } from "../i18n/paths.js";
 import {
   formatFileSize,
   submissionBody,
@@ -28,11 +30,12 @@ import {
 
 const REGULAR_MAX_BYTES = 750 * 1024 * 1024;
 
-// French (`splatoon3-ai-coach-banner-fr.jpg`) sits beside these and stays unused
-// until that site language exists.
+// No separate ES asset yet — French banner covers both fr and es.
 const HERO_BANNERS = {
   en: heroBannerEn,
   ja: heroBannerJa,
+  fr: heroBannerFr,
+  es: heroBannerFr,
 };
 
 function heroBannerFor(locale) {
@@ -279,8 +282,18 @@ export function SubmitPage() {
   async function onSubmit(event) {
     event.preventDefault();
     setError("");
-    const token = config?.dev_mode ? "dev" : turnstileToken;
-    const maxBytes = config && config.max_video_bytes == null ? null : config?.max_video_bytes;
+    let cfg = config;
+    if (!cfg) {
+      try {
+        cfg = await loadConfig();
+        setConfig(cfg);
+      } catch (exc) {
+        setError(exc.message);
+        return;
+      }
+    }
+    const token = cfg.dev_mode ? "dev" : turnstileToken;
+    const maxBytes = cfg.max_video_bytes == null ? null : cfg.max_video_bytes;
     const problem = submitError({ file, maxBytes, token });
     if (problem) {
       setError(t(problem));
@@ -300,7 +313,7 @@ export function SubmitPage() {
       await uploadVideo(created.upload, file);
       await markUploaded(created.token);
       if (created.voucher_state === "pending") {
-        navigate(created.review_path);
+        navigate(withLocale(locale, created.review_path));
         return;
       }
       if (created.payment_required) {
@@ -310,7 +323,7 @@ export function SubmitPage() {
           return;
         }
       }
-      navigate(created.review_path);
+      navigate(withLocale(locale, created.review_path));
     } catch (exc) {
       const key = voucherErrorKey(exc.reason);
       setError(key ? t(key) : exc.message);
@@ -385,6 +398,7 @@ export function SubmitPage() {
             type="submit"
             disabled={
               busy
+              || !config
               || voucher.checking
               || (config?.payment_required && config.price_cents == null)
               || !submitReady({ file })

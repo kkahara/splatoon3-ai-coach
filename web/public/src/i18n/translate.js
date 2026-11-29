@@ -1,6 +1,6 @@
 /** Static UI strings. Pure functions so they can be tested without a browser. */
 
-export const LOCALES = ["en", "ja"];
+export const LOCALES = ["en", "es", "fr", "ja"];
 export const DEFAULT_LOCALE = "en";
 
 export function normalizeLocale(value) {

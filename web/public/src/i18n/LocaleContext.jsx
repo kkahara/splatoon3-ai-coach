@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import en from "./en.json";
+import es from "./es.json";
+import fr from "./fr.json";
 import ja from "./ja.json";
 import { normalizeLocale, translate } from "./translate.js";
 
-const RESOURCES = { en, ja };
+const RESOURCES = { en, es, fr, ja };
 const STORAGE_KEY = "s3-locale";
 const LocaleContext = createContext({ locale: "en", setLocale: () => {} });
 
@@ -17,7 +19,10 @@ function initialLocale() {
     // Storage can be blocked; fall through to the browser language.
   }
   const tag = String(navigator.language || "").toLowerCase();
-  return tag.startsWith("ja") ? "ja" : "en";
+  if (tag.startsWith("ja")) return "ja";
+  if (tag.startsWith("fr")) return "fr";
+  if (tag.startsWith("es")) return "es";
+  return "en";
 }
 
 export function LocaleProvider({ children }) {
@@ -49,3 +54,5 @@ export function useT() {
   const { locale } = useLocale();
   return useCallback((key, params) => translate(RESOURCES, locale, key, params), [locale]);
 }
+
+export { RESOURCES, STORAGE_KEY };

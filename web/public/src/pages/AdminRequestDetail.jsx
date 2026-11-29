@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { loadAdminRequest } from "../api.js";
+import { loadAdminRequest, retryAdminRequest } from "../api.js";
 import {
   AdminError,
   AdminLoading,
@@ -15,6 +15,8 @@ export function AdminRequestDetailPage() {
   const { id } = useParams();
   const [request, setRequest] = useState(null);
   const [error, setError] = useState("");
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let stopped = false;
@@ -40,19 +42,66 @@ export function AdminRequestDetailPage() {
       <h1>Request detail</h1>
       <AdminError message={error} />
       {!request && !error ? <AdminLoading /> : null}
-      {request ? <RequestDetail request={request} /> : null}
+      {request ? (
+        <RequestDetail
+          request={request}
+          note={note}
+          busy={busy}
+          onNoteChange={setNote}
+          onRetry={async () => {
+            setBusy(true);
+            setError("");
+            try {
+              await retryAdminRequest(request.submission_id, note.trim());
+              setNote("");
+              setRequest(await loadAdminRequest(id));
+            } catch (exc) {
+              setError(exc.message);
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+      ) : null}
     </section>
   );
 }
 
-function RequestDetail({ request }) {
+const RETRY_VISION_WARNING =
+  "This requeues the submission and resumes from coaching stages. "
+  + "Analyze will not run again while the vision manifest on disk is complete.";
+
+function RequestDetail({ request, note, busy, onNoteChange, onRetry }) {
+  const submission = request.submission;
+  const canRetry = submission?.resume_vision;
   return (
     <>
       <DetailList rows={[
         ["Request ID", request.submission_id],
         ["Submission", request.submission_state === "expired" ? "Expired" : "Retained"],
         ["User", request.user_email],
+        ["Queue status", submission ? displayLabel(submission.status) : "—"],
+        ["Input", submission ? displayLabel(submission.input_type) : "—"],
       ]} />
+      {canRetry ? (
+        <section className="admin-retry">
+          <h2>Resume failed upload</h2>
+          <p>{RETRY_VISION_WARNING}</p>
+          <label>
+            Operator note
+            <textarea value={note} rows={3} onChange={(event) => onNoteChange(event.target.value)} />
+          </label>
+          <button
+            type="button"
+            disabled={busy || !note.trim()}
+            onClick={() => {
+              if (window.confirm(RETRY_VISION_WARNING)) onRetry();
+            }}
+          >
+            Retry from vision manifest
+          </button>
+        </section>
+      ) : null}
       {(request.runs || []).map((run) => <RunDetail key={run.run_id} run={run} />)}
     </>
   );

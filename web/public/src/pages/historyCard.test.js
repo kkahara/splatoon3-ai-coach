@@ -137,8 +137,9 @@ test("a missing or unknown display status shows the generic fallback, never a ra
 });
 
 test("each card links to its own review", () => {
-  assert.equal(card({}).href, "/coaching/abc123");
-  assert.equal(card({ status: "processing" }).href, "/coaching/abc123");
+  assert.equal(card({}).href, "/en/coaching/abc123");
+  assert.equal(card({ status: "processing" }).href, "/en/coaching/abc123");
+  assert.equal(card({}, "ja").href, "/ja/coaching/abc123");
 });
 
 test("no combination produces malformed separators", () => {

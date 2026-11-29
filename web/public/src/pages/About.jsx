@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { LocaleLink as Link } from "../LocaleLink.jsx";
 import { AccountBar } from "../AccountBar.jsx";
 import { loadAccount } from "../api.js";
 import { useT } from "../i18n/LocaleContext.jsx";
