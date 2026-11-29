@@ -1,5 +1,9 @@
 # Tower Control HUD development calibration
 
+FR/ES control-message 1080-equivalent normalization (2026-11-28), backups,
+remaining inventory, and provenance notes:
+[`../ANNOUNCEMENT_HUD_NORMALIZATION_2026-11-28.md`](../ANNOUNCEMENT_HUD_NORMALIZATION_2026-11-28.md).
+
 The checkpoint-position, squid-marker, and progress notes below are retained
 as historical development evidence. They no longer describe the active Tower
 factual-state pipeline. The current slice uses explicit control/loss messages;
