@@ -30,6 +30,9 @@ from splatoon3_ai_coach.vision.roi import crop_roi
 _RESPAWN_KEYWORDS: dict[str, tuple[str, ...]] = {
     VisionLanguage.EN.value: ("respawn",),
     VisionLanguage.JA.value: ("リスポーン", "復活", "respawn"),
+    # Banner stems match calibration/templates/respawn/{fr,es}/.
+    VisionLanguage.FR.value: ("retour",),
+    VisionLanguage.ES.value: ("regeneración", "regeneracion"),
 }
 _DIGIT_RE = re.compile(r"(?:respawn\s*in\s*)?0?([1-4])\b", re.IGNORECASE)
 _SCALES = (0.7, 0.8, 0.9, 1.0, 1.1, 1.2)
