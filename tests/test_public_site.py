@@ -915,6 +915,10 @@ class _TelemetryRecorder:
     def queued(self, *_args, **_kwargs) -> bool:
         return self._record("queued")
 
+    def ensure_queued_run(self, *_args, **_kwargs) -> str | None:
+        # First-pass runs are already queued in telemetry before claim.
+        return "run"
+
     def started(self, *_args, **_kwargs) -> bool:
         return self._record("started")
 

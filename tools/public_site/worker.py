@@ -341,6 +341,12 @@ class PublicWorker:
         """Run one claimed submission. The slot is released on every path."""
         try:
             if self.telemetry is not None:
+                # Recover when the store was requeued without open_next_run.
+                best_effort(
+                    "ensure_queued_run",
+                    self.telemetry.ensure_queued_run,
+                    submission.id,
+                )
                 best_effort("started", self.telemetry.started, submission.id)
             self._execute(submission)
         except Exception:

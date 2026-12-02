@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import psycopg
 from loguru import logger
+from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
@@ -388,6 +389,84 @@ class TelemetryStore:
                 (run_id,),
             )
         return run_id
+
+    def open_next_run(self, submission_id: str) -> str | None:
+        """Open attempt N+1 after a terminal failed/interrupted attempt.
+
+        Idempotent: when the latest attempt is already non-terminal, return its
+        ``run_id`` without inserting. Concurrent callers serialize on
+        ``FOR UPDATE`` of the latest row; ``UNIQUE (submission_id, attempt)``
+        is the final guard against duplicate attempts. Completed/expired
+        latest attempts are not reopened here.
+        """
+        run_id = str(uuid.uuid4())
+        with self._conn() as conn:
+            latest = conn.execute(
+                """
+                SELECT run_id, attempt, status, user_id, is_guest,
+                       video_seconds, size_bytes, width, height
+                FROM job_runs
+                WHERE submission_id = %s
+                ORDER BY attempt DESC
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (submission_id,),
+            ).fetchone()
+            if latest is None:
+                return None
+            status = RunStatus(latest["status"])
+            if status in {
+                RunStatus.SUBMITTED,
+                RunStatus.VALIDATING,
+                RunStatus.QUEUED,
+                RunStatus.RUNNING,
+            }:
+                return str(latest["run_id"])
+            if status not in {RunStatus.FAILED, RunStatus.INTERRUPTED}:
+                return None
+            next_attempt = int(latest["attempt"]) + 1
+            try:
+                with conn.transaction():
+                    row = conn.execute(
+                        """
+                        INSERT INTO job_runs
+                            (run_id, submission_id, attempt, user_id, is_guest,
+                             status, queued_at, video_seconds, size_bytes,
+                             width, height)
+                        VALUES
+                            (%s, %s, %s, %s, %s, 'queued', now(),
+                             %s, %s, %s, %s)
+                        RETURNING run_id
+                        """,
+                        (
+                            run_id,
+                            submission_id,
+                            next_attempt,
+                            latest["user_id"],
+                            latest["is_guest"],
+                            latest["video_seconds"],
+                            latest["size_bytes"],
+                            latest["width"],
+                            latest["height"],
+                        ),
+                    ).fetchone()
+                    conn.execute(
+                        "INSERT INTO job_events (run_id, kind) VALUES (%s, 'queued')",
+                        (row["run_id"],),
+                    )
+            except UniqueViolation:
+                raced = self._latest(conn, submission_id)
+                return None if raced is None else str(raced["run_id"])
+        return str(row["run_id"])
+
+    def ensure_queued_run(self, submission_id: str) -> str | None:
+        """Ensure a non-terminal telemetry run exists before worker ``started``.
+
+        Recovery when a local requeue raced ahead of ``open_next_run``. Same
+        idempotent rules as ``open_next_run``.
+        """
+        return self.open_next_run(submission_id)
 
     def upload_confirmed(self, submission_id: str) -> bool:
         """Record confirmation without changing the run status."""

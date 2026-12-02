@@ -298,7 +298,14 @@ class RecordingService:
                 self.database.act(submission_id, actor_id, action, _failed_attempt(current))
             elif not self._retry_committed(submission_id):
                 raise RequestRejected(409, RETRY_NOT_FAILED)
-            store.requeue_failed(submission_id, utc_now())
+            from public_site.analysis_requeue import requeue_failed_analysis
+
+            requeue_failed_analysis(
+                store,
+                submission_id,
+                utc_now(),
+                telemetry=self.service.telemetry,
+            )
         if self._wake is not None:
             self._wake()
 
@@ -543,7 +550,14 @@ class RecordingService:
         if self.database.retried_attempt(current.id) != current.processing_started_at:
             return
         if self._retry_committed(current.id):
-            self.service.store.requeue_failed(current.id, utc_now())
+            from public_site.analysis_requeue import requeue_failed_analysis
+
+            requeue_failed_analysis(
+                self.service.store,
+                current.id,
+                utc_now(),
+                telemetry=self.service.telemetry,
+            )
 
     def _scrub_projection(self, submission: Submission) -> None:
         """Mirror durable privacy cleanup into the local status projection."""
