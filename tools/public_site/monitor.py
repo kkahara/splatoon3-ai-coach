@@ -98,7 +98,7 @@ def _game_language(submission: Submission) -> str:
         language = json.loads(path.read_text(encoding="utf-8"))["analysis"]["language"]
     except (OSError, ValueError, KeyError, TypeError):
         return "—"
-    return language if language in {"en", "ja"} else "—"
+    return language if language in {"en", "ja", "fr", "es"} else "—"
 
 
 def _row(

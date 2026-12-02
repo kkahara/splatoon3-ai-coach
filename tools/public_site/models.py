@@ -32,7 +32,7 @@ PublicStep = Literal[
 InputType = Literal["video", "review_code"]
 SourceKind = Literal["upload", "nintendo_review_code"]
 UploadState = Literal["pending", "stored", "rejected"]
-DisplayLocale = Literal["en", "ja"]
+DisplayLocale = Literal["en", "ja", "fr", "es"]
 # Result classification of a ``complete`` submission; never a failure state.
 # ``no_deaths`` means none were detected, not that the match had none.
 CoachingOutcome = Literal["coached", "no_deaths"]
