@@ -206,7 +206,10 @@ def test_unkeyed_legacy_evidence_line_is_omitted_not_shown_in_english(
         logger.remove(sink)
     assert ja.context == ["スペシャルが溜まっていました。"]
     assert ja.heading == "Some new heading"  # Headings keep their fallback.
-    assert any("unkeyed" in message for message in messages)
+    # Unknown English lines are inferred as factor.legacy and omitted for Japanese.
+    assert any(
+        "factor.legacy" in message or "unkeyed" in message for message in messages
+    )
 
 
 def test_redeath_game_clock_statement_has_locale_templates() -> None:

@@ -602,8 +602,11 @@ def test_fresh_schema_has_only_detected_game_language() -> None:
     TelemetryStore(url).ensure_schema()
     TelemetryStore(url).ensure_schema()
     columns, constraints = _job_runs_shape(url)
-    language_checks = [n for n in constraints if n.startswith("job_runs_game_language")]
-    assert language_checks == ["job_runs_game_language_check"]
+    language_checks = sorted(
+        n for n in constraints if n.startswith("job_runs_game_language")
+    )
+    # Fresh installs keep the widened allowlist constraint name after ensure_schema.
+    assert language_checks == ["job_runs_game_language_allowed"]
     assert "language" not in columns
     assert columns["game_language"][0] == "YES"
     assert columns["game_language_required"] == ("NO", "true")
