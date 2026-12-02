@@ -238,7 +238,7 @@ export function ReviewPage() {
         </p>
       ) : null}
       {showsAnalysisProgress(view) && !initialLoading ? <ReviewProgress view={view} /> : null}
-      {noDeaths(view) ? <p className="note">{t("review.no_deaths")}</p> : null}
+      {noDeaths(view) ? <p className="note">{t("review.no_moments")}</p> : null}
       {view?.status === "complete" && !noDeaths(view) && !initialLoading ? (
         <Result
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}

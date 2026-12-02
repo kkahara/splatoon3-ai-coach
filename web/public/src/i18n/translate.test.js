@@ -186,8 +186,8 @@ test("the undetermined game-language failure has the approved English and Japane
     translate(resources, "en", key),
     "We couldn't determine the game's display language from this recording, so the recording "
       + "couldn't be analyzed. Make sure the recording includes the beginning of the battle and "
-      + "that the game interface is clearly visible. Currently, English, Japanese, French, "
-      + "and Spanish game displays are supported.",
+      + "that the game interface is clearly visible. Currently, English, Japanese, French, and "
+      + "Spanish game displays are supported.",
   );
   assert.equal(
     translate(resources, "ja", key),

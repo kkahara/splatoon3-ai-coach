@@ -11,7 +11,10 @@ from public_site.app import open_storage
 from public_site.models import Submission, VideoInput
 from public_site.settings import PublicSettings
 from public_site.store import PublicStore, parse_utc
+from splatoon3_ai_coach.config.models import VisionLanguage
 from splatoon3_ai_coach.media.vision_manifest import VISION_MANIFEST_FILENAME
+
+_VISION_LANGUAGES = {member.value for member in VisionLanguage}
 
 _GIB = 1024**3
 _STATUSES = (
@@ -98,7 +101,7 @@ def _game_language(submission: Submission) -> str:
         language = json.loads(path.read_text(encoding="utf-8"))["analysis"]["language"]
     except (OSError, ValueError, KeyError, TypeError):
         return "—"
-    return language if language in {"en", "ja", "fr", "es"} else "—"
+    return language if language in _VISION_LANGUAGES else "—"
 
 
 def _row(

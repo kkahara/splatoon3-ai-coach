@@ -173,7 +173,8 @@ _SCHEMA = (
         user_id uuid REFERENCES users (id) ON DELETE SET NULL,
         is_guest boolean NOT NULL,
         game_language text CHECK (
-            game_language IS NULL OR game_language IN ('en', 'ja', 'fr', 'es')
+            game_language IS NULL
+            OR game_language IN ('en', 'ja', 'fr', 'es')
         ),
         game_language_required boolean NOT NULL DEFAULT true,
         status text NOT NULL CHECK (
@@ -262,53 +263,23 @@ _SCHEMA = (
     # detected language); every row created afterwards defaults to true.
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS game_language text
-    """,
-    # Widen detected-language CHECK for fr/es (idempotent on existing DBs).
-    """
-    DO $$
-    DECLARE
-        constraint_name text;
-    BEGIN
-        FOR constraint_name IN
-            SELECT con.conname
-            FROM pg_constraint con
-            JOIN pg_attribute att
-              ON att.attrelid = con.conrelid AND att.attnum = ANY (con.conkey)
-            WHERE con.conrelid = 'job_runs'::regclass
-              AND con.contype = 'c'
-              AND att.attname = 'game_language'
-              AND pg_get_constraintdef(con.oid) LIKE '%game_language%'
-              AND pg_get_constraintdef(con.oid) NOT LIKE '%''fr''%'
-        LOOP
-            EXECUTE format(
-                'ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS %I',
-                constraint_name
-            );
-        END LOOP;
-    END $$
-    """,
-    """
-    DO $$
-    BEGIN
-        IF NOT EXISTS (
-            SELECT 1 FROM pg_constraint
-            WHERE conrelid = 'job_runs'::regclass
-              AND conname = 'job_runs_game_language_allowed'
-        ) THEN
-            ALTER TABLE job_runs
-              ADD CONSTRAINT job_runs_game_language_allowed
-              CHECK (
-                  game_language IS NULL
-                  OR game_language IN ('en', 'ja', 'fr', 'es')
-              );
-        END IF;
-    END $$
+        CHECK (game_language IS NULL OR game_language IN ('en', 'ja', 'fr', 'es'))
     """,
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS game_language_required boolean
         NOT NULL DEFAULT false
     """,
     "ALTER TABLE job_runs ALTER COLUMN game_language_required SET DEFAULT true",
+    # Widen allowlist for installs that still have the EN/JA-only check.
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_game_language_check",
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_game_language_allowed",
+    """
+    ALTER TABLE job_runs ADD CONSTRAINT job_runs_game_language_allowed
+        CHECK (
+            game_language IS NULL
+            OR game_language IN ('en', 'ja', 'fr', 'es')
+        )
+    """,
     "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_completed_has_game_language",
     """
     ALTER TABLE job_runs ADD CONSTRAINT job_runs_completed_has_game_language

@@ -24,7 +24,7 @@ CANCELLED_EXPLANATION = (
     "Your Splatoon 3 review request was cancelled because it was not paid. "
     "No payment was taken. To get a review, submit a new request."
 )
-NO_DEATHS_EXPLANATION = "No deaths were detected in this recording."
+NO_DEATHS_EXPLANATION = "No coaching moments were produced."
 REVIEW_CODE_FAILED_HELP = (
     "Please contact the administrator and include your support reference."
 )
