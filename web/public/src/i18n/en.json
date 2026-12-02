@@ -122,7 +122,7 @@
   "review.remaining": "{time} remaining",
   "review.no_moments": "No coaching moments were produced.",
   "review.no_deaths": "No deaths were detected in this recording.",
-  "review.error.game_language_undetermined": "We couldn't determine the game's display language from this recording, so the recording couldn't be analyzed. Make sure the recording includes the beginning of the battle and that the game interface is clearly visible. Currently, English and Japanese game displays are supported.",
+  "review.error.game_language_undetermined": "We couldn't determine the game's display language from this recording, so the recording couldn't be analyzed. Make sure the recording includes the beginning of the battle and that the game interface is clearly visible. Currently, English, Japanese, French, and Spanish game displays are supported.",
   "review.english_fallback": "This coaching could not be translated, so it is shown in English.",
   "review.stale_evidence": "This review was made with an older version of the match evidence. Some lines may not reflect current checks.",
   "review.no_recommendation": "No coaching recommendation for this moment",

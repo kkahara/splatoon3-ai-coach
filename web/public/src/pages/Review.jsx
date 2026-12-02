@@ -225,7 +225,7 @@ export function ReviewPage() {
         <p className="note">{t("review.waiting_payment")}</p>
       ) : null}
       {showsAnalysisProgress(view) ? <ReviewProgress view={view} /> : null}
-      {noDeaths(view) ? <p className="note">{t("review.no_deaths")}</p> : null}
+      {noDeaths(view) ? <p className="note">{t("review.no_moments")}</p> : null}
       {view?.status === "complete" && !noDeaths(view) ? (
         <Result
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}

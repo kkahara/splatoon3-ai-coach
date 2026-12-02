@@ -107,6 +107,8 @@ class GameLanguage(StrEnum):
 
     EN = "en"
     JA = "ja"
+    FR = "fr"
+    ES = "es"
 
 
 class Diagnostic(StrEnum):
@@ -170,7 +172,10 @@ _SCHEMA = (
         attempt integer NOT NULL CHECK (attempt > 0),
         user_id uuid REFERENCES users (id) ON DELETE SET NULL,
         is_guest boolean NOT NULL,
-        game_language text CHECK (game_language IS NULL OR game_language IN ('en', 'ja')),
+        game_language text CHECK (
+            game_language IS NULL
+            OR game_language IN ('en', 'ja', 'fr', 'es')
+        ),
         game_language_required boolean NOT NULL DEFAULT true,
         status text NOT NULL CHECK (
             status IN (
@@ -258,13 +263,23 @@ _SCHEMA = (
     # detected language); every row created afterwards defaults to true.
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS game_language text
-        CHECK (game_language IS NULL OR game_language IN ('en', 'ja'))
+        CHECK (game_language IS NULL OR game_language IN ('en', 'ja', 'fr', 'es'))
     """,
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS game_language_required boolean
         NOT NULL DEFAULT false
     """,
     "ALTER TABLE job_runs ALTER COLUMN game_language_required SET DEFAULT true",
+    # Widen allowlist for installs that still have the EN/JA-only check.
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_game_language_check",
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_game_language_allowed",
+    """
+    ALTER TABLE job_runs ADD CONSTRAINT job_runs_game_language_allowed
+        CHECK (
+            game_language IS NULL
+            OR game_language IN ('en', 'ja', 'fr', 'es')
+        )
+    """,
     "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_completed_has_game_language",
     """
     ALTER TABLE job_runs ADD CONSTRAINT job_runs_completed_has_game_language
