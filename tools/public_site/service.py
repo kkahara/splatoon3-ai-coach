@@ -359,7 +359,7 @@ class SubmissionService:
         the local analysis directory is cleared.
         """
         result = None
-        coached = submission.outcome != "no_deaths"
+        coached = submission.outcome == "coached"
         if submission.status == "complete" and coached:
             result = self._project_result(submission, locale)
         error = submission.error if submission.status in {"failed", "expired"} else None
@@ -510,7 +510,7 @@ class SubmissionService:
         """
         if (
             submission.status != "complete"
-            or submission.outcome == "no_deaths"
+            or submission.outcome != "coached"
             or index < 0
         ):
             raise RequestRejected(404, "not found")
@@ -1047,7 +1047,11 @@ class SubmissionService:
 
     def _release_due_notices(self, submission: Submission) -> None:
         if submission.status == "complete":
-            kind = "no_moments" if submission.outcome == "no_deaths" else "ready"
+            kind = (
+                "no_moments"
+                if submission.outcome in {"no_deaths", "no_moments"}
+                else "ready"
+            )
             self.deliver_notice(submission, kind)
             return
         if submission.status == "failed":

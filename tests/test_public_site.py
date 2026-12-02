@@ -739,7 +739,7 @@ def test_no_deaths_completes_with_an_empty_outcome(tmp_path: Path) -> None:
 
 
 def test_unselected_deaths_complete_with_a_soft_empty_report(tmp_path: Path) -> None:
-    """Deaths that score zero still finish as an empty report, not a coaching failure."""
+    """Deaths that score zero finish as ``no_moments``, not ``no_deaths`` or failure."""
     calls: list[list[str]] = []
 
     def unscored_units(argv: list[str]) -> int:
@@ -757,13 +757,13 @@ def test_unselected_deaths_complete_with_a_soft_empty_report(tmp_path: Path) -> 
     client.app.state.worker.join()
     stored = client.app.state.store.list_submissions()[0]
     assert stored.status == "complete"
-    assert stored.outcome == "no_deaths"
+    assert stored.outcome == "no_moments"
     assert stored.error is None
     assert "no_moments" in stored.notices_sent
     assert not any("coach-prototype" in argv for argv in calls)
     view = client.get(f"/api/submissions/{token}").json()
     assert view["status"] == "complete"
-    assert view["outcome"] == "no_deaths"
+    assert view["outcome"] == "no_moments"
     assert view["result"] is None
 
 

@@ -387,22 +387,25 @@ class RecordingService:
                 return
         if row["recording_handoff_at"] is None and not self.hand_off(current):
             return
-        kind = "no_moments" if current.outcome == "no_deaths" else "ready"
+        from public_site.models import EMPTY_COACHING_OUTCOMES
+
+        kind = "no_moments" if current.outcome in EMPTY_COACHING_OUTCOMES else "ready"
         svc.note_terminal(current, kind)
 
     def _restore_complete_from_verified_report(self, submission: Submission) -> bool:
         """Undo a false interrupted failure when the report is already verified."""
+        from public_site.models import SUCCESSFUL_COACHING_OUTCOMES
         from public_site.report_publications import load_verified_publication
 
         if submission.status != "failed":
             return False
-        if submission.outcome not in {"coached", "no_deaths"}:
+        if submission.outcome not in SUCCESSFUL_COACHING_OUTCOMES:
             return False
         if load_verified_publication(self.service.settings.root, submission.id) is None:
             return False
 
         def restore(item: Submission) -> None:
-            if item.status != "failed" or item.outcome not in {"coached", "no_deaths"}:
+            if item.status != "failed" or item.outcome not in SUCCESSFUL_COACHING_OUTCOMES:
                 return
             item.status = "complete"
             item.error = None

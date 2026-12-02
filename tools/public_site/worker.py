@@ -26,7 +26,12 @@ from public_site.errors import (
     REVIEW_CODE_INTERRUPTED,
 )
 from public_site.frames import extract_frames
-from public_site.models import CoachingOutcome, Submission
+from public_site.models import (
+    EMPTY_COACHING_OUTCOMES,
+    SUCCESSFUL_COACHING_OUTCOMES,
+    CoachingOutcome,
+    Submission,
+)
 from public_site.recording_publish import MISMATCH, downloaded_matches
 from public_site.service import SubmissionService, _remove_tree
 from public_site.settings import PublicSettings
@@ -271,7 +276,7 @@ class PublicWorker:
 
         if load_verified_publication(self.service.settings.root, submission.id) is None:
             return False
-        if submission.outcome not in {"coached", "no_deaths"}:
+        if submission.outcome not in SUCCESSFUL_COACHING_OUTCOMES:
             return False
         submission.status = "complete"
         submission.error = None
@@ -281,7 +286,9 @@ class PublicWorker:
         self.service.note_analysis_completed(submission.id)
         if submission.input_type == "review_code":
             self._hand_off_recording(submission)
-        notice = "no_moments" if submission.outcome == "no_deaths" else "ready"
+        notice = (
+            "no_moments" if submission.outcome in EMPTY_COACHING_OUTCOMES else "ready"
+        )
         self.service.note_terminal(submission, notice)
         self.service.release_source_video(submission)
         return True
@@ -438,6 +445,7 @@ class PublicWorker:
         code = self._stage(submission, Stage.COACH_INPUTS, inputs)
         if code == NO_COACHING_UNITS_EXIT_CODE:
             self._capture_trace(submission, analysis)
+            # No DEATH_EPISODE candidates were built.
             self._complete(submission, "no_deaths", game_language)
             return
         if code:
@@ -454,8 +462,8 @@ class PublicWorker:
             )
             return
         if not selected:
-            # Soft empty report: deaths may exist, but none scored for the LLM.
-            self._complete(submission, "no_deaths", game_language)
+            # Soft empty: units exist, but importance ranking selected none.
+            self._complete(submission, "no_moments", game_language)
             return
         prototype = coach_argv(
             self.settings,
@@ -500,12 +508,12 @@ class PublicWorker:
         outcome: CoachingOutcome,
         game_language: GameLanguage,
     ) -> None:
-        """Finish successfully. ``no_deaths`` is a soft empty report, not a failure.
+        """Finish successfully. Empty outcomes are soft successes, not failures.
 
-        Empty means no LLM coaching moments: either no death episodes, or deaths
-        that importance ranking did not select. Writes ``.pipeline_ready.json``
-        then runs synchronous fenced publication when reporting is enabled,
-        before marking the submission ``complete``.
+        ``no_deaths`` means no death episodes. ``no_moments`` means units
+        existed but none were selected for the LLM. Writes
+        ``.pipeline_ready.json`` then runs synchronous fenced publication when
+        reporting is enabled, before marking the submission ``complete``.
         """
         analysis = self._analysis_dir(submission)
         if analysis is not None:
@@ -544,7 +552,7 @@ class PublicWorker:
                 game_language=game_language,
                 outcome=TelemetryOutcome(outcome),
             )
-        notice = "no_moments" if outcome == "no_deaths" else "ready"
+        notice = "no_moments" if outcome in EMPTY_COACHING_OUTCOMES else "ready"
         self.service.note_analysis_completed(submission.id)
         if not published:
             self.service.note_report_completed(submission.id)

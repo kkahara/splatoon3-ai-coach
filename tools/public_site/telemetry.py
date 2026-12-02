@@ -96,6 +96,7 @@ class CoachingOutcome(StrEnum):
 
     COACHED = "coached"
     NO_DEATHS = "no_deaths"
+    NO_MOMENTS = "no_moments"
 
 
 class GameLanguage(StrEnum):
@@ -242,8 +243,17 @@ _SCHEMA = (
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS llm_provider text",
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS coaching_outcome text CHECK (
-        coaching_outcome IS NULL OR coaching_outcome IN ('coached', 'no_deaths')
+        coaching_outcome IS NULL
+        OR coaching_outcome IN ('coached', 'no_deaths', 'no_moments')
     )
+    """,
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_coaching_outcome_check",
+    """
+    ALTER TABLE job_runs ADD CONSTRAINT job_runs_coaching_outcome_check
+        CHECK (
+            coaching_outcome IS NULL
+            OR coaching_outcome IN ('coached', 'no_deaths', 'no_moments')
+        )
     """,
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS llm_model text",
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS snapshot_schema_version integer",

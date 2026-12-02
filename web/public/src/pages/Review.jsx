@@ -238,8 +238,12 @@ export function ReviewPage() {
         </p>
       ) : null}
       {showsAnalysisProgress(view) && !initialLoading ? <ReviewProgress view={view} /> : null}
-      {noDeaths(view) ? <p className="note">{t("review.no_moments")}</p> : null}
-      {view?.status === "complete" && !noDeaths(view) && !initialLoading ? (
+      {emptyOutcome(view) ? (
+        <p className="note">
+          {t(view.outcome === "no_deaths" ? "review.no_deaths" : "review.no_moments")}
+        </p>
+      ) : null}
+      {view?.status === "complete" && !emptyOutcome(view) && !initialLoading ? (
         <Result
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
           moments={view.result?.moments || []}
@@ -252,7 +256,7 @@ export function ReviewPage() {
           <FeedbackForm owned={owned} token={token} id={id} />
         </section>
       ) : null}
-      {view?.status === "complete" && !noDeaths(view) ? (
+      {view?.status === "complete" && !emptyOutcome(view) ? (
         <ShareReview
           moments={view.result?.moments || []}
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
@@ -955,8 +959,11 @@ function copyWithSelection(link) {
   return copiedLink;
 }
 
-function noDeaths(view) {
-  return view?.status === "complete" && view.outcome === "no_deaths";
+function emptyOutcome(view) {
+  return (
+    view?.status === "complete" &&
+    (view.outcome === "no_deaths" || view.outcome === "no_moments")
+  );
 }
 
 function titleCase(value) {

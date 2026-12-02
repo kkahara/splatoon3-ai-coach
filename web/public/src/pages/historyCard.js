@@ -72,7 +72,8 @@ function momentText(item, t) {
   if (item.status !== "complete") {
     return "";
   }
-  const count = item.outcome === "no_deaths" ? 0 : item.moment_count;
+  const count =
+    item.outcome === "no_deaths" || item.outcome === "no_moments" ? 0 : item.moment_count;
   if (count === 0) {
     return t("coaching.moments.none");
   }

@@ -57,7 +57,11 @@ test("a partially populated card omits what is missing", () => {
 });
 
 test("a completed analysis with no moments is complete, with the outcome in the meta line", () => {
-  for (const update of [{ outcome: "no_deaths", moment_count: 0 }, { moment_count: 0 }]) {
+  for (const update of [
+    { outcome: "no_deaths", moment_count: 0 },
+    { outcome: "no_moments", moment_count: 0 },
+    { moment_count: 0 },
+  ]) {
     const en = card(update);
     assert.equal(en.status, "Complete");
     assert.ok(en.meta.startsWith("No coaching moments · "), en.meta);

@@ -31,6 +31,9 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
 MIGRATION = Path(__file__).parent / "migrations" / "003_published_report_assets.sql"
+MIGRATION_OUTCOME_NO_MOMENTS = (
+    Path(__file__).parent / "migrations" / "004_published_report_outcome_no_moments.sql"
+)
 _SCHEMA_LOCK = 8_273_341_908
 
 PublicationState = Literal[
@@ -56,7 +59,7 @@ AssetType = Literal[
 ]
 AssetPublicationState = Literal["verified", "superseded"]
 DeletionState = Literal["retained", "delete_pending", "deleted"]
-Outcome = Literal["coached", "no_deaths"]
+Outcome = Literal["coached", "no_deaths", "no_moments"]
 
 _TERMINAL = frozenset({"delete_pending", "deleted"})
 _LEASEABLE = frozenset({"pending", "publishing", "verified_r2", "blocked", "verified"})
@@ -150,6 +153,7 @@ class ReportStore:
         with self._conn() as conn:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK,))
             conn.execute(MIGRATION.read_text())
+            conn.execute(MIGRATION_OUTCOME_NO_MOMENTS.read_text())
 
     def clear(self) -> None:
         """Delete every published report and asset. Tests only."""

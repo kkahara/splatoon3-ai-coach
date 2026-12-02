@@ -297,6 +297,34 @@ def test_completed_records_the_coaching_outcome(telemetry: TelemetryStore) -> No
     assert row == (RunStatus.COMPLETED, CoachingOutcome.NO_DEATHS, None, None, "en")
 
 
+def test_completed_records_no_moments_outcome(telemetry: TelemetryStore) -> None:
+    submission_id = uuid.uuid4().hex
+    telemetry.open_initial_run(submission_id, user_id=None)
+    telemetry.upload_confirmed(submission_id)
+    telemetry.validation_started(submission_id)
+    telemetry.queued(
+        submission_id,
+        video_seconds=300,
+        size_bytes=100,
+        width=1920,
+        height=1080,
+    )
+    telemetry.started(submission_id)
+    assert telemetry.completed(
+        submission_id, game_language=GameLanguage.ES, outcome=CoachingOutcome.NO_MOMENTS
+    )
+
+    with psycopg.connect(telemetry.database_url) as conn:
+        row = conn.execute(
+            """
+            SELECT status, coaching_outcome, game_language
+            FROM job_runs WHERE submission_id = %s
+            """,
+            (submission_id,),
+        ).fetchone()
+    assert row == (RunStatus.COMPLETED, CoachingOutcome.NO_MOMENTS, "es")
+
+
 def test_expiry_removes_identity_but_keeps_measurements(
     telemetry: TelemetryStore,
 ) -> None:

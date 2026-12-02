@@ -33,7 +33,7 @@ def moment_count(submission: Submission) -> int | None:
     """Moments the completed review lists; ``None`` until the analysis is complete."""
     if submission.status != "complete":
         return None
-    if submission.outcome == "no_deaths" or not submission.analysis_dir:
+    if submission.outcome != "coached" or not submission.analysis_dir:
         return 0
     return len(ranked_entries(Path(submission.analysis_dir)))
 
