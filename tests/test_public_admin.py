@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime
+import uuid
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
 
@@ -12,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 from public_site.accounts import AccountStore
 from public_site.app import SESSION_COOKIE, create_app
+from public_site.models import VideoInput
+from public_site.payments import PriceQuote
 from public_site.settings import PublicSettings
 from public_site.telemetry import TelemetryStore
 
@@ -194,6 +197,42 @@ def _insert_run(
             ),
         ).fetchone()[0]
     )
+
+
+def test_request_detail_includes_support_reference_and_filename(
+    admin_client: tuple[TestClient, AccountStore, TelemetryStore],
+) -> None:
+    """Admin request detail returns S3-… support reference and upload filename."""
+    client, accounts, telemetry = admin_client
+    client.cookies.set(
+        SESSION_COOKIE, _session(accounts, "lookup@example.test", "admin")
+    )
+    submission_id = uuid.uuid4().hex
+    telemetry.open_initial_run(submission_id, user_id=None)
+    payments = client.app.state.payments
+    assert payments is not None
+    payments.open_gate(
+        submission_id,
+        PriceQuote(0, "usd", 1, "not_required"),
+        datetime.now(UTC) + timedelta(hours=1),
+    )
+    gate = payments.get(submission_id)
+    assert gate is not None and gate.public_reference
+    client.app.state.store.save_video(
+        VideoInput(
+            submission_id=submission_id,
+            object_key=f"submissions/{submission_id}/source.mp4",
+            original_filename="es_live_rainmaker_2026-11-28.mp4",
+            size_bytes=1024,
+            content_type="video/mp4",
+        )
+    )
+
+    response = client.get(f"/api/admin/requests/{submission_id}")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["public_reference"] == gate.public_reference
+    assert body["original_filename"] == "es_live_rainmaker_2026-11-28.mp4"
 
 
 def test_overview_tolerates_missing_run_timestamps(

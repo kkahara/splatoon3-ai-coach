@@ -78,10 +78,13 @@ function RequestDetail({ request, note, busy, onNoteChange, onRetry }) {
     <>
       <DetailList rows={[
         ["Request ID", request.submission_id],
+        ["Support reference", request.public_reference || "—"],
+        ["Original filename", request.original_filename || "—"],
         ["Submission", request.submission_state === "expired" ? "Expired" : "Retained"],
         ["User", request.user_email],
         ["Queue status", submission ? displayLabel(submission.status) : "—"],
         ["Input", submission ? displayLabel(submission.input_type) : "—"],
+        ["Outcome", submission?.outcome ? displayLabel(submission.outcome) : "—"],
       ]} />
       {canRetry ? (
         <section className="admin-retry">
