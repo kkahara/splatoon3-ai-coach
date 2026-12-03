@@ -67,6 +67,10 @@ def intro_templates(tmp_path: Path) -> Path:
         ("jp-mahi_mahi_resort", "mahi_mahi_resort"),
         ("ja-rainmaker", "rainmaker"),
         ("eg-humpback_pump_track", "humpback_pump_track"),
+        ("es-tower_control", "tower_control"),
+        ("es-robo_rom_en", "robo_rom_en"),
+        ("fr-hammerhead_bridge", "hammerhead_bridge"),
+        ("fr-splat_zones", "splat_zones"),
     ],
 )
 def test_template_id_from_stem_strips_language_prefix(stem: str, expected: str) -> None:
@@ -77,8 +81,15 @@ def test_load_named_templates_accepts_prefixed_filenames(tmp_path: Path) -> None
     folder = tmp_path / "stages"
     _write_gray_png(folder / "en-bluefin_depot.png", 170)
     _write_gray_png(folder / "jp-sturgeon_shipyard.png", 160)
+    _write_gray_png(folder / "es-robo_rom_en.png", 150)
+    _write_gray_png(folder / "fr-hammerhead_bridge.png", 140)
     loaded = _load_named_templates(folder)
-    assert set(loaded) == {"bluefin_depot", "sturgeon_shipyard"}
+    assert set(loaded) == {
+        "bluefin_depot",
+        "sturgeon_shipyard",
+        "robo_rom_en",
+        "hammerhead_bridge",
+    }
 
 
 def test_match_intro_resolves_ids_from_templates(intro_templates: Path) -> None:
