@@ -43,6 +43,8 @@ from splatoon3_ai_coach.cli.analyze import GAME_LANGUAGE_UNDETERMINED_EXIT_CODE
 from splatoon3_ai_coach.cli.coach_inputs import NO_COACHING_UNITS_EXIT_CODE
 from splatoon3_ai_coach.coach.artifacts import (
     ArtifactError,
+    CoachingIndexEntry,
+    coach_inputs_dir,
     coach_prototype_dir,
     coaching_index_path,
     load_required_assessment,
@@ -442,6 +444,19 @@ class PublicWorker:
             self._fail(submission, COACHING_FAILED, stage=Stage.COACH_INPUTS)
             return
         self._capture_trace(submission, analysis)
+        selected = _selected_coaching_units(analysis)
+        if selected is None:
+            self._fail(
+                submission,
+                COACHING_FAILED,
+                stage=Stage.COACH_INPUTS,
+                diagnostic=Diagnostic.MISSING_ARTIFACT,
+            )
+            return
+        if not selected:
+            # Soft empty report: deaths may exist, but none scored for the LLM.
+            self._complete(submission, "no_deaths", game_language)
+            return
         prototype = coach_argv(
             self.settings,
             analysis,
@@ -485,10 +500,12 @@ class PublicWorker:
         outcome: CoachingOutcome,
         game_language: GameLanguage,
     ) -> None:
-        """Finish successfully. ``no_deaths`` is a valid empty result, not a failure.
+        """Finish successfully. ``no_deaths`` is a soft empty report, not a failure.
 
-        Writes ``.pipeline_ready.json`` then runs synchronous fenced publication
-        when reporting is enabled, before marking the submission ``complete``.
+        Empty means no LLM coaching moments: either no death episodes, or deaths
+        that importance ranking did not select. Writes ``.pipeline_ready.json``
+        then runs synchronous fenced publication when reporting is enabled,
+        before marking the submission ``complete``.
         """
         analysis = self._analysis_dir(submission)
         if analysis is not None:
@@ -686,11 +703,21 @@ class PublicWorker:
                 self._wake.clear()
 
 
+def _selected_coaching_units(analysis: Path) -> list[CoachingIndexEntry] | None:
+    """Selected coach-inputs entries, or ``None`` when the index is unreadable."""
+    try:
+        index = read_coaching_index(coach_inputs_dir(analysis))
+    except (ArtifactError, FileNotFoundError, OSError, ValueError):
+        return None
+    return [entry for entry in index.entries if entry.selected_for_llm]
+
+
 def _required_coaching_outputs_valid(analysis: Path) -> tuple[bool, str | None]:
     """Require a valid, non-skipped LLM assessment for every selected unit."""
     try:
-        input_index = read_coaching_index(analysis / "coach_inputs")
-        required = [entry for entry in input_index.entries if entry.selected_for_llm]
+        required = _selected_coaching_units(analysis)
+        if required is None:
+            return False, "missing coach-inputs index"
         if not required:
             return False, "missing selected CoachInput units"
         prototype = read_prototype_index(coach_prototype_dir(analysis))

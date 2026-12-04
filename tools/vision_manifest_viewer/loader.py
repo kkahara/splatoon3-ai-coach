@@ -8,6 +8,7 @@ from typing import Any
 
 import yaml
 from loguru import logger
+from splatoon3_ai_coach.config.models import VisionLanguage
 
 from vision_manifest_viewer.diagnose import (
     apply_episode_completeness,
@@ -827,14 +828,16 @@ def _as_float(value: Any) -> float | None:
 def _analysis_language(raw: dict[str, Any]) -> str | None:
     """Return the game language the analysis ran with (detected, or supplied before Phase 2).
 
-    Only an explicit ``en`` or ``ja`` on ``analysis.language`` counts.
-    Filenames, config YAML, and a missing field do not imply a language.
+    Only an explicit ``VisionLanguage`` value on ``analysis.language`` counts
+    (``en`` / ``ja`` / ``fr`` / ``es``). Filenames, config YAML, and a missing
+    field do not imply a language.
     """
     analysis = raw.get("analysis")
     if not isinstance(analysis, dict):
         return None
     language = analysis.get("language")
-    if language in {"en", "ja"}:
+    allowed = {member.value for member in VisionLanguage}
+    if language in allowed:
         return str(language)
     return None
 

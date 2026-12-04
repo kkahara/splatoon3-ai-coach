@@ -6,11 +6,13 @@ import json
 import shutil
 from pathlib import Path
 
+from splatoon3_ai_coach.config.models import VisionLanguage
 from vmv_site.models import RunSummary
 from vmv_site.settings import PlatformSettings
 from vmv_site.store import PlatformStore
 
 _VIDEO_SUFFIXES = (".mov", ".mp4", ".m4v")
+_VISION_LANGUAGES = {member.value for member in VisionLanguage}
 
 
 def list_runs(store: PlatformStore) -> list[RunSummary]:
@@ -39,7 +41,11 @@ def summarize_run(store: PlatformStore, run_id: str) -> RunSummary:
     link = store.read_link(run_id) or {}
     video_id = link.get("video_id")
     video_path = resolve_run_video(store, run_id, video_id)
-    language = analysis.get("language") if analysis.get("language") in {"en", "ja"} else None
+    language = (
+        analysis.get("language")
+        if analysis.get("language") in _VISION_LANGUAGES
+        else None
+    )
     duration = timing.get("video_duration_seconds")
     frames = timing.get("cadence_frame_count")
     created = None

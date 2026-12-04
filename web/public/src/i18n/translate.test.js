@@ -155,14 +155,14 @@ test("the undetermined game-language failure has the approved English and Japane
     translate(resources, "en", key),
     "We couldn't determine the game's display language from this recording, so the recording "
       + "couldn't be analyzed. Make sure the recording includes the beginning of the battle and "
-      + "that the game interface is clearly visible. Currently, English and Japanese game "
-      + "displays are supported.",
+      + "that the game interface is clearly visible. Currently, English, Japanese, French, and "
+      + "Spanish game displays are supported.",
   );
   assert.equal(
     translate(resources, "ja", key),
     "この録画からゲームの表示言語を判別できなかったため、録画を分析できませんでした。"
       + "録画にバトルの開始部分が含まれていて、ゲーム画面がはっきり映っていることを確認してください。"
-      + "現在対応しているゲームの表示言語は英語と日本語です。",
+      + "現在対応しているゲームの表示言語は英語・日本語・フランス語・スペイン語です。",
   );
 });
 

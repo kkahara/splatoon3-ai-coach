@@ -485,7 +485,9 @@ def _run_row(telemetry: TelemetryStore, submission_id: str) -> tuple:
         ).fetchone()
 
 
-@pytest.mark.parametrize("language", [GameLanguage.EN, GameLanguage.JA])
+@pytest.mark.parametrize(
+    "language", [GameLanguage.EN, GameLanguage.JA, GameLanguage.FR, GameLanguage.ES]
+)
 def test_successful_run_records_the_detected_game_language(
     telemetry: TelemetryStore, language: GameLanguage
 ) -> None:

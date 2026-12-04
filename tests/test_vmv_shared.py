@@ -58,6 +58,29 @@ def test_shared_loader_preserves_observation_provenance(tmp_path: Path) -> None:
     assert observation.source_time_base_den == 180
 
 
+@pytest.mark.parametrize("language", ["en", "ja", "fr", "es"])
+def test_shared_loader_surfaces_every_vision_language(
+    tmp_path: Path, language: str
+) -> None:
+    """Analysis Site must show fr/es, not only en/ja."""
+    path = tmp_path / "vision_manifest.json"
+    path.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "video_identity": "lang-test",
+                "analysis": {"language": language},
+                "timing": {"video_duration_seconds": 1.0, "cadence_frame_count": 0},
+                "frame_results": [],
+                "state_snapshots": [],
+                "game_events": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert load_manifest_view(path).summary.language == language
+
+
 def test_shared_loader_passes_exported_objective_context_to_react(tmp_path: Path) -> None:
     manifest = _write_manifest(tmp_path)
     (tmp_path / "scenarios.json").write_text(

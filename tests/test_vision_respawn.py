@@ -119,6 +119,30 @@ def test_absent_confidence_usable_without_banner() -> None:
     assert confidence >= 0.50
 
 
+@pytest.mark.parametrize(
+    ("language", "ocr_lang"),
+    [
+        (VisionLanguage.EN, "eng"),
+        (VisionLanguage.JA, "jpn"),
+        (VisionLanguage.FR, "fra"),
+        (VisionLanguage.ES, "spa"),
+    ],
+)
+def test_keyword_map_covers_every_vision_language(
+    language: VisionLanguage, ocr_lang: str
+) -> None:
+    """OCR fallback must not KeyError when language is fr/es (or en/ja)."""
+    detector = RespawnDetector(
+        RespawnDetectorConfig(template_dir=_RESPAWN_ROOT, match_threshold=0.60),
+        language=language,
+        ocr_lang=ocr_lang,
+    )
+    reading, confidence = detector.detect(_blank_frame(), timestamp=1.0)
+    assert reading is not None
+    assert not reading.detected
+    assert confidence >= 0.50
+
+
 def test_template_hit_holds_through_landing_frames() -> None:
     """After 「復活まであと」 drops, detected stays true briefly as hold."""
     crop = cv2.imread(str(_JA_CROP))

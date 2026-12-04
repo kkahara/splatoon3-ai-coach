@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Multilingual Coaching Test Plan</title>
+<style>
+  body { font-family: Calibri, Arial, sans-serif; font-size: 11pt; color: #111; line-height: 1.35; max-width: 800px; margin: 1in auto; }
+  h1 { font-size: 20pt; margin-bottom: 0.2em; }
+  h2 { font-size: 14pt; margin-top: 1.4em; border-bottom: 1px solid #999; padding-bottom: 0.15em; }
+  h3 { font-size: 12pt; margin-top: 1em; }
+  p, li { margin: 0.35em 0; }
+  .meta { color: #333; margin-bottom: 1.2em; }
+  .meta p { margin: 0.2em 0; }
+  .goal { background: #f3f3f3; padding: 0.7em 0.9em; border-left: 4px solid #333; margin: 1em 0; }
+  table { border-collapse: collapse; width: 100%; margin: 0.6em 0 1em; font-size: 10.5pt; }
+  th, td { border: 1px solid #666; padding: 6px 8px; vertical-align: top; text-align: left; }
+  th { background: #e8e8e8; }
+  .pass { width: 4.5em; }
+  .gate { font-weight: bold; margin: 0.8em 0; }
+  .success { background: #eef6ee; padding: 0.7em 0.9em; border-left: 4px solid #2f6f2f; margin-top: 1.2em; }
+  ul { margin-top: 0.3em; }
+  .checkbox { font-family: Segoe UI Symbol, Arial, sans-serif; }
+</style>
+</head>
+<body>
+
+<h1>Multilingual Coaching — Test Plan</h1>
+
+<div class="meta">
+  <p><strong>Product:</strong> Splatoon 3 AI Coach (local public site)</p>
+  <p><strong>Scope:</strong> Spanish / French vision + public-site language acceptance + soft-empty reports + map-check limits</p>
+  <p><strong>Environment:</strong> Local public site (port 8770 / Vite 5174), rebuilt app image with FR/ES templates, GameLanguage fr/es, and soft-empty report</p>
+  <p><strong>Pass rule:</strong> Each check has an expected result. Mark Pass / Fail / Blocked. Do not proceed past a Blocked gate without a decision.</p>
+</div>
+
+<div class="goal">
+  <p><strong>Goal:</strong> Confirm Spanish/French recordings analyze correctly on the local public site, and that empty/no-map cases fail soft (or stay unknown) instead of hard-failing.</p>
+</div>
+
+<h2>0. Preconditions (do once)</h2>
+<table>
+  <thead>
+    <tr><th>#</th><th>Check</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>0.1</td><td><code>docker compose ps</code></td><td><code>s3-coaching-web</code> and <code>s3-coaching-db</code> healthy/running</td><td class="checkbox">☐</td></tr>
+    <tr><td>0.2</td><td>Open http://127.0.0.1:8770</td><td>Site loads</td><td class="checkbox">☐</td></tr>
+    <tr><td>0.3</td><td>Admin login works</td><td>Can submit without payment</td><td class="checkbox">☐</td></tr>
+    <tr><td>0.4</td><td>Image includes recent fixes</td><td>Spanish analyze no longer dies at “missing artifact”; unselected deaths become soft empty</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+
+<h2>1. Offline stage-name probes (vision only)</h2>
+<p>These do <strong>not</strong> need the website. They prove FR/ES match-intro templates latch.</p>
+
+<h3>1A. French — full pack (~/Movies/french1080p_stages)</h3>
+<table>
+  <thead>
+    <tr><th>#</th><th>Check</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>1A.1</td><td>Run all 25 FR stages (threshold 0.70)</td><td><strong>25/25 PASS</strong>, 0 wrong stage</td><td class="checkbox">☐</td></tr>
+    <tr><td>1A.2</td><td>First-latch scores</td><td>Prefer ≥ 80%; below 80% is OK if peak ≥ 80% and top match is correct</td><td class="checkbox">☐</td></tr>
+    <tr><td>1A.3</td><td>Weakest stages (if any under 80% peak)</td><td>Still correct ID; note for calibration</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+
+<h3>1B. Spanish — full pack (~/Movies/spanish1080p_stages)</h3>
+<table>
+  <thead>
+    <tr><th>#</th><th>Check</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>1B.1</td><td>Run all 25 ES stages</td><td><strong>25/25 PASS</strong></td><td class="checkbox">☐</td></tr>
+    <tr><td>1B.2</td><td>Spot-check previously weak ones (e.g. eeltail, mahi, shipshape, sturgeon, wahoo)</td><td>Peak ≥ 80%, correct ID</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+<p class="gate">Gate A: FR 25/25 and ES 25/25 before trusting public uploads for stage identity. &nbsp; ☐ Pass &nbsp; ☐ Fail &nbsp; ☐ Blocked</p>
+
+<h2>2. Language detection (game language)</h2>
+<p>Upload or analyze one short clip per language. Confirm language is set from the <strong>recording</strong>, not the UI locale.</p>
+<table>
+  <thead>
+    <tr><th>#</th><th>Recording</th><th>Expected game_language</th><th>Expected path</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>2.1</td><td>English gameplay</td><td><code>en</code></td><td>Usually intro battle-mode</td><td class="checkbox">☐</td></tr>
+    <tr><td>2.2</td><td>Japanese gameplay</td><td><code>ja</code></td><td>Intro or callout</td><td class="checkbox">☐</td></tr>
+    <tr><td>2.3</td><td>French gameplay</td><td><code>fr</code></td><td>Intro or callout (<code>come_on</code>)</td><td class="checkbox">☐</td></tr>
+    <tr><td>2.4</td><td>Spanish gameplay</td><td><code>es</code></td><td>Intro or callout (<code>come_on</code>)</td><td class="checkbox">☐</td></tr>
+    <tr><td>2.5</td><td>Gibberish / no HUD</td><td>Fail with game language undetermined (mentions EN/JA/FR/ES)</td><td>Failed run, no coaching</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+<p class="gate">Gate B: <code>es</code>/<code>fr</code> must be accepted by the public worker (no analysis_failed / missing_artifact after analyze exit 0). &nbsp; ☐ Pass &nbsp; ☐ Fail &nbsp; ☐ Blocked</p>
+
+<h2>3. Public-site end-to-end coaching</h2>
+<p>Submit via http://localhost:5174 (or :8770). Save the support reference each time.</p>
+
+<h3>3A. Happy path — Spanish screen capture (not Review)</h3>
+<p>Use a Spanish <strong>gameplay capture</strong> (Switch capture / Elgato style), not Nintendo Review export.</p>
+<table>
+  <thead>
+    <tr><th>#</th><th>Check</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>3A.1</td><td>Upload → Analyzing → Building coaching → Ready</td><td>Status <strong>complete</strong>, outcome <code>coached</code> (or soft empty only if truly no scored deaths)</td><td class="checkbox">☐</td></tr>
+    <tr><td>3A.2</td><td>Support ref page</td><td>No “Analysis failed” / “Coaching preparation failed”</td><td class="checkbox">☐</td></tr>
+    <tr><td>3A.3</td><td>Review shows moments</td><td>At least one death moment if deaths scored &gt; 0</td><td class="checkbox">☐</td></tr>
+    <tr><td>3A.4</td><td>Stage / mode if shown in artifacts</td><td>Matches recording (e.g. Spanish stage + mode IDs <code>es-…</code>)</td><td class="checkbox">☐</td></tr>
+    <tr><td>3A.5</td><td>Game language in telemetry/admin</td><td><code>es</code></td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+
+<h3>3B. Happy path — French screen capture</h3>
+<p>Same as 3A with a French capture → language <code>fr</code>, complete successfully.</p>
+<table>
+  <thead>
+    <tr><th>#</th><th>Check</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>3B.1</td><td>French public upload happy path</td><td>Completes with language <code>fr</code></td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+
+<h3>3C. Regression — English / Japanese</h3>
+<table>
+  <thead>
+    <tr><th>#</th><th>Check</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>3C.1</td><td>Known-good EN clip</td><td>Still completes; language <code>en</code></td><td class="checkbox">☐</td></tr>
+    <tr><td>3C.2</td><td>Known-good JA clip</td><td>Still completes; language <code>ja</code></td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+<p class="gate">Gate C: At least one ES and one FR upload reach Ready without hard failure. &nbsp; ☐ Pass &nbsp; ☐ Fail &nbsp; ☐ Blocked</p>
+
+<h2>4. Soft empty report (no LLM moments)</h2>
+<p>Reproduce: match with deaths that importance ranking does not select (all scores 0), or a match with no deaths.</p>
+<table>
+  <thead>
+    <tr><th>#</th><th>Scenario</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>4.1</td><td>Deaths exist, none selected_for_llm</td><td><strong>complete</strong>, outcome <code>no_deaths</code> (soft empty) — not “Coaching preparation failed”</td><td class="checkbox">☐</td></tr>
+    <tr><td>4.2</td><td>Review page copy</td><td>“No coaching moments were produced.” (not the old “No deaths were detected” wording if that was used)</td><td class="checkbox">☐</td></tr>
+    <tr><td>4.3</td><td>Email/notice (if notify on)</td><td>Subject/body about no coaching moments, not a failure</td><td class="checkbox">☐</td></tr>
+    <tr><td>4.4</td><td>True no-death match</td><td>Same soft empty path (NO_COACHING_UNITS / empty report)</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+<p class="gate">Gate D: Soft empty never shows as failed coaching. &nbsp; ☐ Pass &nbsp; ☐ Fail &nbsp; ☐ Blocked</p>
+
+<h2>5. Map-check / overlay behavior</h2>
+<p>Map-check is <strong>not</strong> always expected. It depends on source type.</p>
+<table>
+  <thead>
+    <tr><th>#</th><th>Recording type</th><th>Expected map-check behavior</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>5.1</td><td><strong>Screen capture</strong> gameplay, player opens map before some deaths</td><td>Some deaths can be observed or reliable not_observed when coverage rules pass</td><td class="checkbox">☐</td></tr>
+    <tr><td>5.2</td><td><strong>Nintendo Review</strong> export (Review icon in video)</td><td>Map-check unavailable / source_unobservable; context like “Map-check evidence was unavailable for this video.” — not a pipeline failure</td><td class="checkbox">☐</td></tr>
+    <tr><td>5.3</td><td>Review upload still coaches other evidence</td><td>Deaths, special, roster factors can still appear; only map-check is suppressed</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+<p class="gate">Gate E: Review uploads must not be treated as broken solely because map-check is unknown. &nbsp; ☐ Pass &nbsp; ☐ Fail &nbsp; ☐ Blocked</p>
+
+<h2>6. Detector smoke (Spanish / French specifics)</h2>
+<p>On one ES and one FR full analyze (VMV or analysis folder), spot-check:</p>
+<table>
+  <thead>
+    <tr><th>#</th><th>Signal</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>6.1</td><td>Deaths / respawns / active_again</td><td>Sensible counts; no obvious double-death spam</td><td class="checkbox">☐</td></tr>
+    <tr><td>6.2</td><td>Splats</td><td>Present when kills are visible</td><td class="checkbox">☐</td></tr>
+    <tr><td>6.3</td><td>Match intro stage + mode</td><td>Latched with language-prefixed IDs (<code>es-…</code> / <code>fr-…</code>)</td><td class="checkbox">☐</td></tr>
+    <tr><td>6.4</td><td>Respawn text (Retour / Regeneración templates)</td><td>Respawn lifecycle still works</td><td class="checkbox">☐</td></tr>
+    <tr><td>6.5</td><td>Ready? / map ink</td><td>May stay off if Ready never seen; note only — do not fail the plan unless product requires ink</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+
+<h2>7. Negative / edge cases</h2>
+<table>
+  <thead>
+    <tr><th>#</th><th>Case</th><th>Expected</th><th class="pass">Result</th></tr>
+  </thead>
+  <tbody>
+    <tr><td>7.1</td><td>Re-upload same Spanish Review clip as latest</td><td>Completes; map-check unavailable by design</td><td class="checkbox">☐</td></tr>
+    <tr><td>7.2</td><td>Corrupt / non-video file</td><td>Rejected at upload/probe</td><td class="checkbox">☐</td></tr>
+    <tr><td>7.3</td><td>Very short clip with no match HUD</td><td>Game language undetermined or soft empty — never opaque crash</td><td class="checkbox">☐</td></tr>
+    <tr><td>7.4</td><td>Admin history / support reference lookup</td><td>Ref resolves to the right submission</td><td class="checkbox">☐</td></tr>
+  </tbody>
+</table>
+
+<h2>8. Suggested run order (half-day)</h2>
+<ol>
+  <li>Preconditions</li>
+  <li>Gate A — FR/ES stage packs offline</li>
+  <li>Gate B — one language probe per language + undetermined</li>
+  <li>Gate C — one ES + one FR public happy path</li>
+  <li>Gate D — soft empty</li>
+  <li>Gate E — one Review upload for map-check messaging</li>
+  <li>EN/JA regression</li>
+  <li>File bugs with support ref + analysis id</li>
+</ol>
+
+<h2>9. Bug report template</h2>
+<p>When something fails, capture:</p>
+<ul>
+  <li>Support reference (<code>S3-…</code>)</li>
+  <li>Review URL / token</li>
+  <li>Recording type: screen capture vs Review</li>
+  <li>Game language expected vs actual</li>
+  <li>Status / step / error text</li>
+  <li>Whether analyze exited 0 (from logs)</li>
+  <li>Analysis dir id under <code>/data/public/analysis/…</code></li>
+</ul>
+
+<h2>10. Out of scope (this plan)</h2>
+<ul>
+  <li>Hetzner/production deploy</li>
+  <li>Spanish/French coaching LLM quality wording review</li>
+  <li>Fixing map-check on Review sources (policy: unobservable)</li>
+  <li>Re-calibrating every weak template unless Gate A fails</li>
+</ul>
+
+<div class="success">
+  <p><strong>One-line success criteria:</strong> FR and ES stage packs pass offline; public uploads in en/ja/fr/es complete without false hard failures; zero-score coaching becomes a soft empty report; Review recordings correctly withhold map-check instead of looking “broken.”</p>
+</div>
+
+<p style="margin-top: 2em; color: #555; font-size: 10pt;">Document generated for local multilingual coaching validation. Checkboxes are printable placeholders for Pass/Fail notes.</p>
+
+</body>
+</html>
