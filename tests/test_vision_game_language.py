@@ -129,19 +129,12 @@ def test_intro_mode_label_is_accepted_for_every_mode(
     assert reading.runner_up_language != language
 
 
-@pytest.mark.parametrize(
-    "language,fixture",
-    [
-        ("en", "callout_en_come_on.png"),
-        ("ja", "callout_ja_come_on.png"),
-        ("fr", "callout_fr_in_match.png"),
-    ],
-)
-def test_callout_is_accepted_for_supported_languages(
-    config: AppConfig, language: str, fixture: str
-) -> None:
+@pytest.mark.parametrize("language", ["en", "ja"])
+def test_callout_is_accepted_in_both_languages(config: AppConfig, language: str) -> None:
     probe = GameLanguageProbe(config.vision)
-    reading = probe.callout_matcher.observe(_callout(config.vision, fixture))
+    reading = probe.callout_matcher.observe(
+        _callout(config.vision, f"callout_{language}_come_on.png")
+    )
     assert reading.accepted, reading
     assert reading.candidate_language == language
     assert reading.cue_id == "callout/come_on"
@@ -239,13 +232,18 @@ def test_unreadable_callout_stays_unknown(config: AppConfig) -> None:
     assert outcome.fallback.status == "unreadable"
 
 
-@pytest.mark.parametrize("name", ["callout_en_dead.png", "callout_ja_dead.png"])
-def test_death_text_is_not_a_callout_cue(config: AppConfig, name: str) -> None:
-    """Ouch / やられた in the callout ROI must not establish a language."""
+@pytest.mark.parametrize(
+    "name",
+    ["callout_en_dead.png", "callout_ja_dead.png", "callout_fr_in_match.png"],
+)
+def test_death_text_and_other_languages_are_not_a_cue(
+    config: AppConfig, name: str
+) -> None:
     probe = GameLanguageProbe(config.vision, skip_intro=True)
     reading = probe.callout_matcher.observe(_callout(config.vision, name))
     assert reading.accepted is False
     assert reading.rejection == "below_threshold"
+    assert reading.score < config.vision.game_language.threshold - 0.3
 
 
 def test_live_seconds_bound_terminates_the_fallback(config: AppConfig) -> None:
@@ -544,9 +542,8 @@ def test_analysis_identity_never_defaults_the_game_language() -> None:
     with pytest.raises(ValidationError, match="language"):
         AnalysisIdentity(**_IDENTITY)
     with pytest.raises(ValidationError, match="language"):
-        AnalysisIdentity(**_IDENTITY, language="de")
+        AnalysisIdentity(**_IDENTITY, language="fr")
     assert AnalysisIdentity(**_IDENTITY, language="ja").language == "ja"
-    assert AnalysisIdentity(**_IDENTITY, language="fr").language == "fr"
 
 
 @pytest.mark.parametrize("stored", ["en", "ja", None])
