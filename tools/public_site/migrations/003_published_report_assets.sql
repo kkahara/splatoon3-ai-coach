@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS published_reports (
     bucket text NOT NULL,
     bundle_key text,
     bundle_sha256 text,
-    outcome text CHECK (outcome IS NULL OR outcome IN ('coached', 'no_deaths')),
+    outcome text CHECK (outcome IS NULL OR outcome IN ('coached', 'no_deaths', 'no_moments')),
     battle_mode_id text,
     stage_id text,
     moment_count integer CHECK (moment_count IS NULL OR moment_count >= 0),

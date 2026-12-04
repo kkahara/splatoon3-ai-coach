@@ -182,7 +182,9 @@ def read_pipeline_ready(analysis_dir: Path | None) -> dict[str, str] | None:
         return None
     outcome = payload.get("outcome")
     language = payload.get("game_language")
-    if outcome not in {"coached", "no_deaths"} or not isinstance(language, str):
+    if outcome not in {"coached", "no_deaths", "no_moments"} or not isinstance(
+        language, str
+    ):
         return None
     return {"outcome": outcome, "game_language": language}
 

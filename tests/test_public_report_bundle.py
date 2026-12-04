@@ -94,6 +94,7 @@ def test_required_files(analysis: Path) -> None:
     with pytest.raises(BundleError, match="local_missing"):
         _prepare(analysis)
     assert _prepare(analysis, outcome="no_deaths").bundle.outcome == "no_deaths"
+    assert _prepare(analysis, outcome="no_moments").bundle.outcome == "no_moments"
     (analysis / "vision_manifest.json").unlink()
     with pytest.raises(BundleError, match="local_missing"):
         _prepare(analysis, outcome="no_deaths")

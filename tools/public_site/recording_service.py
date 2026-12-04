@@ -298,7 +298,14 @@ class RecordingService:
                 self.database.act(submission_id, actor_id, action, _failed_attempt(current))
             elif not self._retry_committed(submission_id):
                 raise RequestRejected(409, RETRY_NOT_FAILED)
-            store.requeue_failed(submission_id, utc_now())
+            from public_site.analysis_requeue import requeue_failed_analysis
+
+            requeue_failed_analysis(
+                store,
+                submission_id,
+                utc_now(),
+                telemetry=self.service.telemetry,
+            )
         if self._wake is not None:
             self._wake()
 
@@ -387,22 +394,25 @@ class RecordingService:
                 return
         if row["recording_handoff_at"] is None and not self.hand_off(current):
             return
-        kind = "no_moments" if current.outcome == "no_deaths" else "ready"
+        from public_site.models import EMPTY_COACHING_OUTCOMES
+
+        kind = "no_moments" if current.outcome in EMPTY_COACHING_OUTCOMES else "ready"
         svc.note_terminal(current, kind)
 
     def _restore_complete_from_verified_report(self, submission: Submission) -> bool:
         """Undo a false interrupted failure when the report is already verified."""
+        from public_site.models import SUCCESSFUL_COACHING_OUTCOMES
         from public_site.report_publications import load_verified_publication
 
         if submission.status != "failed":
             return False
-        if submission.outcome not in {"coached", "no_deaths"}:
+        if submission.outcome not in SUCCESSFUL_COACHING_OUTCOMES:
             return False
         if load_verified_publication(self.service.settings.root, submission.id) is None:
             return False
 
         def restore(item: Submission) -> None:
-            if item.status != "failed" or item.outcome not in {"coached", "no_deaths"}:
+            if item.status != "failed" or item.outcome not in SUCCESSFUL_COACHING_OUTCOMES:
                 return
             item.status = "complete"
             item.error = None
@@ -540,7 +550,14 @@ class RecordingService:
         if self.database.retried_attempt(current.id) != current.processing_started_at:
             return
         if self._retry_committed(current.id):
-            self.service.store.requeue_failed(current.id, utc_now())
+            from public_site.analysis_requeue import requeue_failed_analysis
+
+            requeue_failed_analysis(
+                self.service.store,
+                current.id,
+                utc_now(),
+                telemetry=self.service.telemetry,
+            )
 
     def _scrub_projection(self, submission: Submission) -> None:
         """Mirror durable privacy cleanup into the local status projection."""

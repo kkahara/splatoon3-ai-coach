@@ -88,8 +88,10 @@ def register_admin_routes(
         request: Request,
         submission_id: str = ApiPath(pattern=r"^[0-9a-f]{32}$"),
     ) -> dict[str, Any]:
-        payload = _request_detail(database(request), submission_id)
+        db_url = database(request)
+        payload = _request_detail(db_url, submission_id)
         submission = store.get(submission_id)
+        video = store.get_video(submission_id)
         expired_event = any(
             event["kind"] == "expired"
             for run in payload["runs"]
@@ -101,6 +103,18 @@ def register_admin_routes(
             or (submission is not None and submission.status == "expired")
             else "retained"
         )
+        # Support-reference and upload name are operator lookup keys; both are
+        # already persisted (gate + video record) and only exposed here.
+        payload["public_reference"] = _public_reference(db_url, submission_id)
+        payload["original_filename"] = (
+            None if video is None else video.original_filename
+        )
+        if submission is not None:
+            payload["submission"] = {
+                "status": submission.status,
+                "input_type": submission.input_type,
+                "outcome": submission.outcome,
+            }
         return payload
 
     @app.get("/api/admin/users")
@@ -472,6 +486,23 @@ def _request_detail(database_url: str, submission_id: str) -> dict[str, Any]:
         "user_email": rows[0]["email"],
         "runs": runs,
     }
+
+
+def _public_reference(database_url: str, submission_id: str) -> str | None:
+    """Customer support reference for this submission, if a gate row exists."""
+    with _conn(database_url) as conn:
+        row = conn.execute(
+            """
+            SELECT public_reference
+            FROM submission_gates
+            WHERE submission_id = %s
+            """,
+            (submission_id,),
+        ).fetchone()
+    if row is None:
+        return None
+    value = row["public_reference"]
+    return None if value is None else str(value)
 
 
 def _users_page(

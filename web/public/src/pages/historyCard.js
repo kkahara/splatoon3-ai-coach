@@ -20,9 +20,16 @@ export function historyCard(item, t, locale) {
     title: title || t("coaching.match"),
     status: t(statusKey(item.display_status)),
     meta: joinParts([momentText(item, t), formatWhen(item.created_at, locale)]),
-    href: `/coaching/${item.id}`,
+    href: `/${locale}/coaching/${item.id}`,
   };
 }
+
+const DATE_LOCALES = {
+  en: "en-US",
+  ja: "ja-JP",
+  fr: "fr-FR",
+  es: "es-ES",
+};
 
 /** Readable local date and time without seconds; the raw stamp when it cannot be read. */
 export function formatWhen(stamp, locale) {
@@ -30,7 +37,7 @@ export function formatWhen(stamp, locale) {
   if (!stamp || Number.isNaN(date.getTime())) {
     return stamp || "";
   }
-  return new Intl.DateTimeFormat(locale === "ja" ? "ja-JP" : undefined, {
+  return new Intl.DateTimeFormat(DATE_LOCALES[locale] || undefined, {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
@@ -65,7 +72,8 @@ function momentText(item, t) {
   if (item.status !== "complete") {
     return "";
   }
-  const count = item.outcome === "no_deaths" ? 0 : item.moment_count;
+  const count =
+    item.outcome === "no_deaths" || item.outcome === "no_moments" ? 0 : item.moment_count;
   if (count === 0) {
     return t("coaching.moments.none");
   }

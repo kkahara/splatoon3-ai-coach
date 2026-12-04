@@ -32,10 +32,16 @@ PublicStep = Literal[
 InputType = Literal["video", "review_code"]
 SourceKind = Literal["upload", "nintendo_review_code"]
 UploadState = Literal["pending", "stored", "rejected"]
-DisplayLocale = Literal["en", "ja"]
+DisplayLocale = Literal["en", "ja", "fr", "es"]
 # Result classification of a ``complete`` submission; never a failure state.
-# ``no_deaths`` means none were detected, not that the match had none.
-CoachingOutcome = Literal["coached", "no_deaths"]
+# ``no_deaths``: analyze found no death episodes to coach.
+# ``no_moments``: coaching units existed (e.g. deaths) but none were selected
+# for the LLM. ``coached``: at least one selected unit produced coaching.
+CoachingOutcome = Literal["coached", "no_deaths", "no_moments"]
+EMPTY_COACHING_OUTCOMES: frozenset[str] = frozenset({"no_deaths", "no_moments"})
+SUCCESSFUL_COACHING_OUTCOMES: frozenset[str] = frozenset(
+    {"coached", "no_deaths", "no_moments"}
+)
 AssessmentStatus = Literal[
     "validated",
     "contains_unverified_wording",

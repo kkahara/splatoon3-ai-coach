@@ -481,7 +481,7 @@ def test_analyze_success_without_a_detected_language_never_reaches_coaching(
     assert not [e for e in telemetry.events if e.startswith(_LANGUAGE_EVENTS)]
 
 
-@pytest.mark.parametrize("detected", ["en", "ja"])
+@pytest.mark.parametrize("detected", ["en", "ja", "fr", "es"])
 def test_completed_run_records_the_detected_language_not_the_submitted_one(
     tmp_path: Path, detected: str
 ) -> None:
@@ -738,6 +738,35 @@ def test_no_deaths_completes_with_an_empty_outcome(tmp_path: Path) -> None:
     assert view["result"] is None
 
 
+def test_unselected_deaths_complete_with_a_soft_empty_report(tmp_path: Path) -> None:
+    """Deaths that score zero finish as ``no_moments``, not ``no_deaths`` or failure."""
+    calls: list[list[str]] = []
+
+    def unscored_units(argv: list[str]) -> int:
+        calls.append(argv)
+        if "coach-inputs" in argv:
+            _write_unselected_coaching(Path(argv[argv.index("coach-inputs") + 1]))
+            return 0
+        return 0
+
+    client = _client(tmp_path, dev_mode=False, run_command=unscored_units)
+    created = _create(client, notify=True, email="player@example.com")
+    token = _put(client, created)
+    client.post(f"/api/submissions/{token}/uploaded")
+    client.app.state.worker.pump()
+    client.app.state.worker.join()
+    stored = client.app.state.store.list_submissions()[0]
+    assert stored.status == "complete"
+    assert stored.outcome == "no_moments"
+    assert stored.error is None
+    assert "no_moments" in stored.notices_sent
+    assert not any("coach-prototype" in argv for argv in calls)
+    view = client.get(f"/api/submissions/{token}").json()
+    assert view["status"] == "complete"
+    assert view["outcome"] == "no_moments"
+    assert view["result"] is None
+
+
 def test_coached_submission_records_coached_outcome(tmp_path: Path) -> None:
     client = _client(tmp_path, run_command=_finish_coaching)
     created = _create(client)
@@ -885,6 +914,10 @@ class _TelemetryRecorder:
 
     def queued(self, *_args, **_kwargs) -> bool:
         return self._record("queued")
+
+    def ensure_queued_run(self, *_args, **_kwargs) -> str | None:
+        # First-pass runs are already queued in telemetry before claim.
+        return "run"
 
     def started(self, *_args, **_kwargs) -> bool:
         return self._record("started")
@@ -1106,6 +1139,31 @@ def _write_coaching(analysis: Path) -> None:
                     {"active": False, "statement_player": "should not appear"},
                 ]
             }
+        ),
+        encoding="utf-8",
+    )
+
+
+def _write_unselected_coaching(analysis: Path) -> None:
+    """Coach-inputs with death units present but none selected for the LLM."""
+    inputs = analysis / "coach_inputs"
+    inputs.mkdir(parents=True, exist_ok=True)
+    (inputs / "coaching_index.json").write_text(
+        json.dumps(
+            [
+                index_entry(
+                    "death_episode_71.0",
+                    video_time=71.0,
+                    rank=1,
+                    selected_for_llm=False,
+                ),
+                index_entry(
+                    "death_episode_105.0",
+                    video_time=105.0,
+                    rank=2,
+                    selected_for_llm=False,
+                ),
+            ]
         ),
         encoding="utf-8",
     )

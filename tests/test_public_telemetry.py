@@ -297,6 +297,34 @@ def test_completed_records_the_coaching_outcome(telemetry: TelemetryStore) -> No
     assert row == (RunStatus.COMPLETED, CoachingOutcome.NO_DEATHS, None, None, "en")
 
 
+def test_completed_records_no_moments_outcome(telemetry: TelemetryStore) -> None:
+    submission_id = uuid.uuid4().hex
+    telemetry.open_initial_run(submission_id, user_id=None)
+    telemetry.upload_confirmed(submission_id)
+    telemetry.validation_started(submission_id)
+    telemetry.queued(
+        submission_id,
+        video_seconds=300,
+        size_bytes=100,
+        width=1920,
+        height=1080,
+    )
+    telemetry.started(submission_id)
+    assert telemetry.completed(
+        submission_id, game_language=GameLanguage.ES, outcome=CoachingOutcome.NO_MOMENTS
+    )
+
+    with psycopg.connect(telemetry.database_url) as conn:
+        row = conn.execute(
+            """
+            SELECT status, coaching_outcome, game_language
+            FROM job_runs WHERE submission_id = %s
+            """,
+            (submission_id,),
+        ).fetchone()
+    assert row == (RunStatus.COMPLETED, CoachingOutcome.NO_MOMENTS, "es")
+
+
 def test_expiry_removes_identity_but_keeps_measurements(
     telemetry: TelemetryStore,
 ) -> None:
@@ -485,7 +513,9 @@ def _run_row(telemetry: TelemetryStore, submission_id: str) -> tuple:
         ).fetchone()
 
 
-@pytest.mark.parametrize("language", [GameLanguage.EN, GameLanguage.JA])
+@pytest.mark.parametrize(
+    "language", [GameLanguage.EN, GameLanguage.JA, GameLanguage.FR, GameLanguage.ES]
+)
 def test_successful_run_records_the_detected_game_language(
     telemetry: TelemetryStore, language: GameLanguage
 ) -> None:
@@ -600,8 +630,11 @@ def test_fresh_schema_has_only_detected_game_language() -> None:
     TelemetryStore(url).ensure_schema()
     TelemetryStore(url).ensure_schema()
     columns, constraints = _job_runs_shape(url)
-    language_checks = [n for n in constraints if n.startswith("job_runs_game_language")]
-    assert language_checks == ["job_runs_game_language_check"]
+    language_checks = sorted(
+        n for n in constraints if n.startswith("job_runs_game_language")
+    )
+    # Fresh installs keep the widened allowlist constraint name after ensure_schema.
+    assert language_checks == ["job_runs_game_language_allowed"]
     assert "language" not in columns
     assert columns["game_language"][0] == "YES"
     assert columns["game_language_required"] == ("NO", "true")
@@ -649,3 +682,186 @@ def test_migration_drops_supplied_language_and_exempts_only_legacy_rows() -> Non
     assert _run_row(store, fresh)[2] is True
     store.ensure_schema()
     assert _run_row(store, legacy_id)[2] is False
+
+
+def _fail_running(telemetry: TelemetryStore, submission_id: str) -> str:
+    first = telemetry.open_initial_run(submission_id, user_id=None)
+    assert first is not None
+    telemetry.upload_confirmed(submission_id)
+    telemetry.validation_started(submission_id)
+    telemetry.queued(
+        submission_id,
+        video_seconds=200.0,
+        size_bytes=1024,
+        width=1920,
+        height=1080,
+    )
+    telemetry.started(submission_id)
+    assert telemetry.failed(
+        submission_id,
+        stage=Stage.ANALYZE,
+        error_code=ErrorCode.ANALYSIS_FAILED,
+        diagnostic=Diagnostic.NONZERO_EXIT,
+    )
+    return first
+
+
+def test_open_next_run_creates_attempt_two_with_new_uuid(
+    telemetry: TelemetryStore,
+) -> None:
+    submission_id = uuid.uuid4().hex
+    first = _fail_running(telemetry, submission_id)
+    second = telemetry.open_next_run(submission_id)
+    assert second is not None
+    assert second != first
+    with psycopg.connect(telemetry.database_url) as conn:
+        rows = conn.execute(
+            """
+            SELECT attempt, run_id::text, status, video_seconds, width
+            FROM job_runs WHERE submission_id = %s ORDER BY attempt
+            """,
+            (submission_id,),
+        ).fetchall()
+    assert rows == [
+        (1, first, RunStatus.FAILED, 200.0, 1920),
+        (2, second, RunStatus.QUEUED, 200.0, 1920),
+    ]
+
+
+def test_open_next_run_is_idempotent_while_attempt_two_is_open(
+    telemetry: TelemetryStore,
+) -> None:
+    submission_id = uuid.uuid4().hex
+    _fail_running(telemetry, submission_id)
+    first_retry = telemetry.open_next_run(submission_id)
+    again = telemetry.open_next_run(submission_id)
+    assert again == first_retry
+    with psycopg.connect(telemetry.database_url) as conn:
+        count = conn.execute(
+            "SELECT count(*) FROM job_runs WHERE submission_id = %s",
+            (submission_id,),
+        ).fetchone()[0]
+    assert count == 2
+
+
+def test_successful_retry_keeps_attempt_one_failed(
+    telemetry: TelemetryStore,
+) -> None:
+    submission_id = uuid.uuid4().hex
+    first = _fail_running(telemetry, submission_id)
+    second = telemetry.open_next_run(submission_id)
+    assert telemetry.started(submission_id)
+    assert telemetry.stage_started(submission_id, Stage.ANALYZE)
+    assert telemetry.stage_finished(
+        submission_id, Stage.ANALYZE, exit_code=0, seconds=1.5
+    )
+    assert telemetry.game_language_detected(submission_id, GameLanguage.FR)
+    assert telemetry.completed(
+        submission_id,
+        game_language=GameLanguage.FR,
+        outcome=CoachingOutcome.NO_MOMENTS,
+    )
+    with psycopg.connect(telemetry.database_url) as conn:
+        rows = conn.execute(
+            """
+            SELECT attempt, run_id::text, status, coaching_outcome, game_language,
+                   failed_stage, error_code
+            FROM job_runs WHERE submission_id = %s ORDER BY attempt
+            """,
+            (submission_id,),
+        ).fetchall()
+        events = conn.execute(
+            """
+            SELECT r.attempt, e.kind, e.stage
+            FROM job_events e JOIN job_runs r USING (run_id)
+            WHERE r.submission_id = %s
+            ORDER BY r.attempt, e.at, e.id
+            """,
+            (submission_id,),
+        ).fetchall()
+        latest_completed = conn.execute(
+            """
+            SELECT run_id::text, attempt
+            FROM job_runs
+            WHERE submission_id = %s AND status = 'completed'
+            ORDER BY attempt DESC
+            LIMIT 1
+            """,
+            (submission_id,),
+        ).fetchone()
+    assert rows[0] == (
+        1,
+        first,
+        RunStatus.FAILED,
+        None,
+        None,
+        Stage.ANALYZE,
+        ErrorCode.ANALYSIS_FAILED,
+    )
+    assert rows[1][:5] == (
+        2,
+        second,
+        RunStatus.COMPLETED,
+        CoachingOutcome.NO_MOMENTS,
+        "fr",
+    )
+    assert latest_completed == (second, 2)
+    assert (2, "stage_started", Stage.ANALYZE) in events
+    assert (2, "stage_finished", Stage.ANALYZE) in events
+    assert (1, "stage_started", Stage.ANALYZE) not in events
+
+
+def test_concurrent_open_next_run_creates_one_attempt(
+    telemetry: TelemetryStore,
+) -> None:
+    submission_id = uuid.uuid4().hex
+    _fail_running(telemetry, submission_id)
+
+    def open_once() -> str | None:
+        return telemetry.open_next_run(submission_id)
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(lambda _: open_once(), range(8)))
+    assert all(item is not None for item in results)
+    assert len(set(results)) == 1
+    with psycopg.connect(telemetry.database_url) as conn:
+        count = conn.execute(
+            "SELECT count(*) FROM job_runs WHERE submission_id = %s",
+            (submission_id,),
+        ).fetchone()[0]
+    assert count == 2
+
+
+def test_requeue_helper_opens_telemetry_before_store_change(
+    telemetry: TelemetryStore, tmp_path
+) -> None:
+    from public_site.analysis_requeue import requeue_failed_analysis
+    from public_site.models import Submission
+    from public_site.store import PublicStore
+
+    submission_id = uuid.uuid4().hex
+    first = _fail_running(telemetry, submission_id)
+    store = PublicStore(tmp_path)
+    now = "2026-12-02T08:00:00Z"
+    store.save_submission(
+        Submission(
+            id=submission_id,
+            access_token_hash="a" * 64,
+            created_at=now,
+            updated_at=now,
+            expires_at=now,
+            status="failed",
+            step="analyzing",
+            error="Analysis failed.",
+        )
+    )
+    updated, run_id = requeue_failed_analysis(
+        store, submission_id, now, telemetry=telemetry
+    )
+    assert updated is not None and updated.status == "queued"
+    assert run_id is not None and run_id != first
+    again, again_run = requeue_failed_analysis(
+        store, submission_id, now, telemetry=telemetry
+    )
+    assert again is None
+    assert again_run == run_id

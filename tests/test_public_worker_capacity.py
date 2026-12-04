@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -27,8 +28,13 @@ from public_site.store import PublicStore, add_days, utc_now
 from public_site.worker import PublicWorker
 from public_site.worker_capacity import WorkerCapacityStore
 
+from coach_artifact_helpers import index_entry, write_prototype_unit
 from splatoon3_ai_coach.cli.coach_inputs import NO_COACHING_UNITS_EXIT_CODE
-from splatoon3_ai_coach.coach.artifacts import coaching_index_path
+from splatoon3_ai_coach.coach.artifacts import (
+    coaching_index_path,
+    write_prototype_index,
+)
+from splatoon3_ai_coach.coach.llm_runs import empty_coaching_assessment
 from splatoon3_ai_coach.config.paths import default_config_path
 
 _PASSWORD = "correct-horse"
@@ -254,11 +260,42 @@ def test_lowering_capacity_lets_running_jobs_finish_before_claiming(
     worker.join()
 
 
-def _write_index(argv: list[str]) -> None:
-    analysis = Path(argv[argv.index("coach-prototype") + 1])
+def _write_selected_coach_inputs(analysis: Path) -> None:
+    """Minimal coach-inputs index with one unit selected for the LLM."""
+    inputs = analysis / "coach_inputs"
+    inputs.mkdir(parents=True, exist_ok=True)
+    (inputs / "coaching_index.json").write_text(
+        json.dumps(
+            [
+                index_entry(
+                    "death_episode_72.5",
+                    video_time=72.5,
+                    rank=1,
+                    selected_for_llm=True,
+                )
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+def _write_prototype_outputs(analysis: Path) -> None:
+    """Prototype artifacts that satisfy required-output validation."""
+    index = write_prototype_unit(
+        analysis / "coach_prototype",
+        "death_episode_72.5",
+        {
+            "model": "Hold cover until teammates return.",
+            "zz-baseline": empty_coaching_assessment().assessment,
+        },
+        primary_model="model",
+    )
+    index.entries[0].selected_for_llm = True
+    write_prototype_index(analysis / "coach_prototype", index)
+    # Worker still checks that the coach-inputs index file exists after prototype.
     path = coaching_index_path(analysis)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("[]", encoding="utf-8")
+    if not path.is_file():
+        _write_selected_coach_inputs(analysis)
 
 
 def _frames_fail(*_args, **_kwargs) -> None:
@@ -291,6 +328,7 @@ def test_every_terminal_path_releases_the_slot(
     run = _command_for(path)
     if path == "frames_exception":
         monkeypatch.setattr("public_site.worker.extract_frames", _frames_fail)
+        monkeypatch.setattr("public_site.worker.extract_clips", _frames_fail)
     client = _client(tmp_path, run)
     first, second = _queue(client, 2)
     store = client.app.state.store
@@ -327,10 +365,16 @@ def _command_for(path: str) -> Callable[[list[str]], int]:
         return Gate(codes, block=False)
 
     def with_index(argv: list[str]) -> int:
+        if "analyze" in argv:
+            return 0
         if "coach-inputs" in argv:
+            analysis = Path(argv[argv.index("coach-inputs") + 1])
+            _write_selected_coach_inputs(analysis)
             return 0
         if "coach-prototype" in argv:
-            _write_index(argv)
+            analysis = Path(argv[argv.index("coach-prototype") + 1])
+            _write_prototype_outputs(analysis)
+            return 0
         return 0
 
     return with_index

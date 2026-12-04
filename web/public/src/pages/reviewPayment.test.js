@@ -174,6 +174,10 @@ test("other headings are unchanged", () => {
     reviewHeadingKey({ status: "complete", payment_state: "paid", outcome: "no_deaths" }),
     "review.heading.no_moments",
   );
+  assert.equal(
+    reviewHeadingKey({ status: "complete", payment_state: "paid", outcome: "no_moments" }),
+    "review.heading.no_moments",
+  );
   assert.equal(reviewHeadingKey({ status: "failed", payment_state: "paid" }), "review.heading.failed");
   assert.equal(reviewHeadingKey({ status: "queued", payment_state: "paid" }), "review.heading.processing");
 });

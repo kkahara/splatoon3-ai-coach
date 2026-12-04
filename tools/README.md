@@ -58,6 +58,7 @@ request observed at five-minute resolution, not the last browser page view.
 | `map_ink_roi_preview.py` | Preview stage-map ROI coverage on a frame |
 | `map_ink_color_audit.py` | Offline map ink color audit |
 | `team_color_probe.py` | Print the team color probe for a `vision_manifest.json` |
+| `sync_templates.py` | Diff or sync active `calibration/templates` trees across worktrees (`--check` / `--sync --prune`, NFC filenames, `archive/` excluded) |
 | `review_special_icon_harvest.py` | Crop Review event-lane icon candidates with source and player-slot metadata |
 | `review_special_sheet.py` | Contact sheets, cluster diagnostics and draft labels for Review event-lane specials/deaths (permissive: all representations, scales, cursor overlap flagged) |
 | `review_special_fixture.py` | Freeze reviewed calibration recordings (selected frames, axis, labels, accepted/known-miss split) into `tests/fixtures/review/lane_corpus/` |

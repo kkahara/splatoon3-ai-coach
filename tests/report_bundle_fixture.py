@@ -17,12 +17,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from coach_artifact_helpers import index_entry, write_prototype_unit
+from coach_artifact_helpers import index_entry
 
 from splatoon3_ai_coach.coach.artifacts import (
     CoachingIndexEntry,
     unit_file_names,
     write_coaching_index,
+    write_prototype_index,
 )
 from splatoon3_ai_coach.vision.ids import (
     compute_analysis_id,
@@ -256,12 +257,16 @@ def write_report_fixture(
         encoding="utf-8",
     )
     entries = [
-        index_entry(f"death_episode_{when}", video_time=when, rank=rank)
+        index_entry(
+            f"death_episode_{when}",
+            video_time=when,
+            rank=rank,
+            selected_for_llm=True,
+        )
         for rank, when in enumerate(death_times, start=1)
     ]
     _write_inputs(analysis, entries, analysis_id, result_id)
-    for entry in entries:
-        _write_prototype(analysis, entry["safe_id"])
+    _write_prototypes(analysis, [entry["safe_id"] for entry in entries])
     return {"video_identity": video_identity, "analysis_id": analysis_id}
 
 
@@ -294,28 +299,57 @@ def _write_inputs(
         )
 
 
-def _write_prototype(analysis: Path, safe_id: str) -> None:
+def _write_prototypes(analysis: Path, safe_ids: list[str]) -> None:
+    """Write prototype artifacts for every unit into one shared index."""
+    from splatoon3_ai_coach.coach.artifacts import PrototypeIndex, PrototypeIndexEntry
+    from splatoon3_ai_coach.coach.artifacts import write_assessment_artifacts
+    from splatoon3_ai_coach.coach.llm_client import CoachingAssessment
+
     prototype = analysis / "coach_prototype"
-    write_prototype_unit(
+    prototype.mkdir(parents=True, exist_ok=True)
+    entries: list[PrototypeIndexEntry] = []
+    for safe_id in safe_ids:
+        outputs = [
+            write_assessment_artifacts(
+                out_dir=prototype,
+                safe_id=safe_id,
+                model_label="model",
+                assessment=CoachingAssessment(assessment="Synthetic assessment prose."),
+                raw_text="Synthetic assessment prose.",
+                flags={"hit_count": 0},
+                skipped_llm=False,
+            )
+        ]
+        entry = PrototypeIndexEntry(
+            **{
+                k: v
+                for k, v in index_entry(
+                    safe_id, selected_for_llm=True
+                ).items()
+                if k in PrototypeIndexEntry.model_fields
+            },
+            outputs=outputs,
+            primary_output_json=outputs[0].output_json,
+        )
+        entries.append(entry)
+        names = unit_file_names(safe_id)
+        (prototype / names.llm_view).write_text(
+            json.dumps(llm_view_document()), encoding="utf-8"
+        )
+        flags = next(prototype.glob(f"{safe_id}.*.flags.json"))
+        payload = json.loads(flags.read_text(encoding="utf-8"))
+        payload["evidence_path_resolution"] = [
+            {"path": "death.time", "source_path": "primary_context.death"}
+        ]
+        flags.write_text(json.dumps(payload), encoding="utf-8")
+        (prototype / f"{safe_id}.model.raw.txt").write_text("excluded", encoding="utf-8")
+    write_prototype_index(
         prototype,
-        safe_id,
-        {"model": "Synthetic assessment prose."},
-        primary_model="model",
+        PrototypeIndex(primary_model="model", entries=entries),
     )
-    names = unit_file_names(safe_id)
-    (prototype / names.llm_view).write_text(
-        json.dumps(llm_view_document()), encoding="utf-8"
-    )
-    flags = next(prototype.glob(f"{safe_id}.*.flags.json"))
-    payload = json.loads(flags.read_text(encoding="utf-8"))
-    payload["evidence_path_resolution"] = [
-        {"path": "death.time", "source_path": "primary_context.death"}
-    ]
-    flags.write_text(json.dumps(payload), encoding="utf-8")
     (prototype / "llm_metrics.jsonl").write_text(
         '{"error": "excluded"}\n', encoding="utf-8"
     )
-    (prototype / f"{safe_id}.model.raw.txt").write_text("excluded", encoding="utf-8")
 
 
 def lavfi_clip(path: Path, *, seconds: float = 1.0) -> None:

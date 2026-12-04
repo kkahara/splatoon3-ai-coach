@@ -226,3 +226,103 @@ def test_strong_score_early_exit_still_primary_hit() -> None:
     assert reading.detected
     assert reading.evidence_type == "template"
     assert reading.template_score >= _STRONG_TEMPLATE_FLOOR
+
+
+def test_respawn_keywords_cover_all_vision_languages() -> None:
+    """Every VisionLanguage has an explicit OCR keyword map (no silent EN fallback)."""
+    from splatoon3_ai_coach.vision.respawn import _RESPAWN_KEYWORDS
+
+    assert set(_RESPAWN_KEYWORDS) == {member.value for member in VisionLanguage}
+    assert _RESPAWN_KEYWORDS[VisionLanguage.EN.value] == ("respawn",)
+    assert _RESPAWN_KEYWORDS[VisionLanguage.JA.value] == (
+        "リスポーン",
+        "復活",
+        "respawn",
+    )
+    assert _RESPAWN_KEYWORDS[VisionLanguage.FR.value] == ("retour",)
+    assert _RESPAWN_KEYWORDS[VisionLanguage.ES.value] == (
+        "regeneración",
+        "regeneracion",
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "ocr_lang", "ocr_text", "digit"),
+    [
+        (VisionLanguage.EN, "eng", "Respawn in 2", 2),
+        (VisionLanguage.JA, "jpn", "リスポーンまで 3", 3),
+        (VisionLanguage.FR, "fra", "Retour dans 1", 1),
+        (VisionLanguage.FR, "fra", "RETOUR 4", 4),
+        (VisionLanguage.ES, "spa", "Regeneración en 2", 2),
+        (VisionLanguage.ES, "spa", "Regeneracion en 3", 3),
+    ],
+)
+def test_ocr_keyword_hit_selects_language_map(
+    monkeypatch: pytest.MonkeyPatch,
+    language: VisionLanguage,
+    ocr_lang: str,
+    ocr_text: str,
+    digit: int,
+) -> None:
+    """OCR fallback uses the language-specific keywords, including accents/case."""
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.vision.respawn._ocr_text",
+        lambda *_a, **_k: ocr_text,
+    )
+    detector = RespawnDetector(
+        RespawnDetectorConfig(template_dir=None),
+        language=language,
+        ocr_lang=ocr_lang,
+    )
+    reading, _ = detector.detect(_blank_frame(), timestamp=1.0)
+    assert reading is not None
+    assert reading.detected
+    assert reading.evidence_type == "ocr"
+    assert reading.countdown_value == digit
+    assert reading.ocr_text == ocr_text
+
+
+def test_keyword_hit_is_case_insensitive_and_accent_aware() -> None:
+    from splatoon3_ai_coach.vision.respawn import _RESPAWN_KEYWORDS, _keyword_hit
+
+    assert _keyword_hit("RESPAWN IN 1", _RESPAWN_KEYWORDS["en"])
+    assert _keyword_hit("Retour dans 2", _RESPAWN_KEYWORDS["fr"])
+    assert _keyword_hit("REGENERACIÓN EN 3", _RESPAWN_KEYWORDS["es"])
+    assert _keyword_hit("regeneracion en 4", _RESPAWN_KEYWORDS["es"])
+    assert not _keyword_hit("Retour dans 2", _RESPAWN_KEYWORDS["en"])
+    assert not _keyword_hit("Respawn in 2", _RESPAWN_KEYWORDS["fr"])
+
+
+def test_missing_keyword_map_raises_keyerror_not_english_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A supported language without keywords must KeyError (reproduce FR/ES bug)."""
+    from splatoon3_ai_coach.vision import respawn as respawn_mod
+
+    monkeypatch.setattr(
+        respawn_mod,
+        "_RESPAWN_KEYWORDS",
+        {
+            VisionLanguage.EN.value: ("respawn",),
+            VisionLanguage.JA.value: ("リスポーン", "復活", "respawn"),
+        },
+    )
+    monkeypatch.setattr(respawn_mod, "_ocr_text", lambda *_a, **_k: "Retour 2")
+    detector = RespawnDetector(
+        RespawnDetectorConfig(template_dir=None),
+        language=VisionLanguage.FR,
+        ocr_lang="fra",
+    )
+    with pytest.raises(KeyError, match="fr"):
+        detector.detect(_blank_frame(), timestamp=1.0)
+
+
+def test_unsupported_game_language_rejected_at_construction() -> None:
+    from splatoon3_ai_coach.exceptions import VisionError
+
+    with pytest.raises(VisionError, match="Unsupported game language"):
+        RespawnDetector(
+            RespawnDetectorConfig(template_dir=None),
+            language="de",
+            ocr_lang="eng",
+        )

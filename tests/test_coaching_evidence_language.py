@@ -118,15 +118,21 @@ def _warnings():
 
 
 @pytest.mark.parametrize("key", sorted(EVIDENCE_TEXT))
-def test_every_evidence_key_has_english_and_japanese(key: str) -> None:
+def test_every_evidence_key_has_all_display_locales(key: str) -> None:
     entry = EVIDENCE_TEXT[key]
-    assert set(entry) == {"en", "ja"}
-    assert _fields(entry["ja"]) <= _fields(entry["en"]) - _EN_ONLY
+    assert set(entry) == {"en", "ja", "fr", "es"}
+    en_fields = _fields(entry["en"]) - _EN_ONLY
+    for locale in ("ja", "fr", "es"):
+        assert _fields(entry[locale]) - _EN_ONLY <= en_fields
     english = render_evidence(_sample(key), "en")
     japanese = render_evidence(_sample(key), "ja")
-    assert english and japanese
+    french = render_evidence(_sample(key), "fr")
+    spanish = render_evidence(_sample(key), "es")
+    assert english and japanese and french and spanish
     assert _JAPANESE.search(japanese) and not _ENGLISH_WORD.search(japanese)
     assert not _JAPANESE.search(english)
+    assert french != english or "{seconds}" in entry["en"]
+    assert spanish != english or "{seconds}" in entry["en"]
     for phrase in _TECHNICAL:
         assert phrase not in english.lower()
 
@@ -200,12 +206,23 @@ def test_unkeyed_legacy_evidence_line_is_omitted_not_shown_in_english(
         logger.remove(sink)
     assert ja.context == ["スペシャルが溜まっていました。"]
     assert ja.heading == "Some new heading"  # Headings keep their fallback.
-    assert any("unkeyed" in message for message in messages)
+    # Unknown English lines are inferred as factor.legacy and omitted for Japanese.
+    assert any(
+        "factor.legacy" in message or "unkeyed" in message for message in messages
+    )
 
 
-def test_redeath_game_clock_statement_has_japanese() -> None:
+def test_redeath_game_clock_statement_has_locale_templates() -> None:
     text = "Two consecutive deaths occurred 12.0 game-clock seconds apart."
     assert template_line(text, "ja") == "12.0秒（試合時間）の間隔で連続デスしています。"
+    assert template_line(text, "fr") == (
+        "Deux morts consécutives se sont produites à 12.0 secondes "
+        "(temps de match) d'intervalle."
+    )
+    assert template_line(text, "es") == (
+        "Dos muertes consecutivas ocurrieron con 12.0 segundos "
+        "(reloj de partida) de diferencia."
+    )
 
 
 # --- structured observation lines ----------------------------------------------------

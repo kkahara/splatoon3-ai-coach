@@ -91,6 +91,11 @@ def test_no_deaths_outcome_counts_zero(tmp_path: Path) -> None:
     assert moment_count(_submission(tmp_path, outcome="no_deaths")) == 0
 
 
+def test_no_moments_outcome_counts_zero(tmp_path: Path) -> None:
+    _index(tmp_path, [_entry(1)])
+    assert moment_count(_submission(tmp_path, outcome="no_moments")) == 0
+
+
 def test_complete_without_index_counts_zero(tmp_path: Path) -> None:
     assert moment_count(_submission(tmp_path)) == 0
     assert moment_count(_submission(None)) == 0

@@ -889,12 +889,12 @@ class ReportPublisher:
             return
         outcome = (
             submission.outcome
-            if submission.outcome in {"coached", "no_deaths"}
+            if submission.outcome in {"coached", "no_deaths", "no_moments"}
             else "coached"
         )
         now = self._clock()
         battle_mode_id, stage_id = match_identity(submission.analysis_dir)
-        result_json: dict | None = {} if outcome == "no_deaths" else None
+        result_json: dict | None = {} if outcome in {"no_deaths", "no_moments"} else None
         moment_safe_ids: list[str] | None = None
         moment_count = 0
         if submission.analysis_dir and outcome == "coached":

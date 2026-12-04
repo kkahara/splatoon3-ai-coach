@@ -359,7 +359,7 @@ class SubmissionService:
         the local analysis directory is cleared.
         """
         result = None
-        coached = submission.outcome != "no_deaths"
+        coached = submission.outcome == "coached"
         if submission.status == "complete" and coached:
             result = self._project_result(submission, locale)
         error = submission.error if submission.status in {"failed", "expired"} else None
@@ -417,7 +417,7 @@ class SubmissionService:
 
                 cache = published.localized_cache.get(locale)
                 if isinstance(cache, dict) and cache.get("entries"):
-                    return apply_localized_cache(result, cache)
+                    return apply_localized_cache(result, cache, locale)
                 seed = None
                 if isinstance(cache, dict):
                     raw = cache.get("entries")
@@ -429,7 +429,7 @@ class SubmissionService:
                     self.translator,
                     seed_cache=seed,
                 )
-                entries = extract_localized_cache(result, localized)
+                entries = extract_localized_cache(result, localized, locale)
                 if entries:
                     self.report_store.merge_localized_cache(
                         submission.id,
@@ -510,7 +510,7 @@ class SubmissionService:
         """
         if (
             submission.status != "complete"
-            or submission.outcome == "no_deaths"
+            or submission.outcome != "coached"
             or index < 0
         ):
             raise RequestRejected(404, "not found")
@@ -1047,7 +1047,11 @@ class SubmissionService:
 
     def _release_due_notices(self, submission: Submission) -> None:
         if submission.status == "complete":
-            kind = "no_moments" if submission.outcome == "no_deaths" else "ready"
+            kind = (
+                "no_moments"
+                if submission.outcome in {"no_deaths", "no_moments"}
+                else "ready"
+            )
             self.deliver_notice(submission, kind)
             return
         if submission.status == "failed":

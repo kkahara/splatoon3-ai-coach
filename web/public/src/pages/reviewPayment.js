@@ -85,7 +85,9 @@ export function reviewHeadingKey(view) {
     return "review.heading.payment";
   }
   if (view.status === "complete") {
-    return view.outcome === "no_deaths" ? "review.heading.no_moments" : "review.heading.complete";
+    return view.outcome === "no_deaths" || view.outcome === "no_moments"
+      ? "review.heading.no_moments"
+      : "review.heading.complete";
   }
   if (view.status === "failed") {
     return "review.heading.failed";

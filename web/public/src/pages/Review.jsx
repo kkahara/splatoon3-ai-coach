@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
+import { LocaleLink as Link } from "../LocaleLink.jsx";
 import { AccountBar } from "../AccountBar.jsx";
 import {
   loadAccount,
@@ -55,6 +56,7 @@ export function ReviewPage() {
   const [payError, setPayError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
   const reconciled = useRef(false);
 
   useEffect(() => {
@@ -68,6 +70,7 @@ export function ReviewPage() {
 
   useEffect(() => {
     let stopped = false;
+    setInitialLoading(true);
     async function poll() {
       try {
         const next = owned
@@ -86,6 +89,10 @@ export function ReviewPage() {
           setError(exc.message);
         }
         return null;
+      } finally {
+        if (!stopped) {
+          setInitialLoading(false);
+        }
       }
     }
     async function maybeReconcile(next) {
@@ -224,9 +231,19 @@ export function ReviewPage() {
       {paymentConfirming(view, confirming) ? (
         <p className="note">{t("review.waiting_payment")}</p>
       ) : null}
-      {showsAnalysisProgress(view) ? <ReviewProgress view={view} /> : null}
-      {noDeaths(view) ? <p className="note">{t("review.no_deaths")}</p> : null}
-      {view?.status === "complete" && !noDeaths(view) ? (
+      {initialLoading && !error ? (
+        <p className="review-loading" role="status">
+          <span className="spinner review-loading-spinner" aria-hidden="true" />
+          {t("review.loading")}
+        </p>
+      ) : null}
+      {showsAnalysisProgress(view) && !initialLoading ? <ReviewProgress view={view} /> : null}
+      {emptyOutcome(view) ? (
+        <p className="note">
+          {t(view.outcome === "no_deaths" ? "review.no_deaths" : "review.no_moments")}
+        </p>
+      ) : null}
+      {view?.status === "complete" && !emptyOutcome(view) && !initialLoading ? (
         <Result
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
           moments={view.result?.moments || []}
@@ -235,9 +252,11 @@ export function ReviewPage() {
         />
       ) : null}
       {view?.status === "complete" && config?.feedback ? (
-        <FeedbackForm owned={owned} token={token} id={id} />
+        <section className="review-feedback" aria-label={t("feedback.label")}>
+          <FeedbackForm owned={owned} token={token} id={id} />
+        </section>
       ) : null}
-      {view?.status === "complete" && !noDeaths(view) ? (
+      {view?.status === "complete" && !emptyOutcome(view) ? (
         <ShareReview
           moments={view.result?.moments || []}
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
@@ -940,8 +959,11 @@ function copyWithSelection(link) {
   return copiedLink;
 }
 
-function noDeaths(view) {
-  return view?.status === "complete" && view.outcome === "no_deaths";
+function emptyOutcome(view) {
+  return (
+    view?.status === "complete" &&
+    (view.outcome === "no_deaths" || view.outcome === "no_moments")
+  );
 }
 
 function titleCase(value) {

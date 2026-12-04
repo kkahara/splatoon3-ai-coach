@@ -5,7 +5,12 @@ import { test } from "node:test";
 import { normalizeLocale, translate } from "./translate.js";
 
 const load = (name) => JSON.parse(readFileSync(new URL(name, import.meta.url), "utf8"));
-const resources = { en: load("./en.json"), ja: load("./ja.json") };
+const resources = {
+  en: load("./en.json"),
+  es: load("./es.json"),
+  fr: load("./fr.json"),
+  ja: load("./ja.json"),
+};
 
 test("English and Japanese resolve", () => {
   assert.equal(translate(resources, "en", "submit.submit"), "Start analysis");
@@ -30,9 +35,32 @@ test("a missing key returns the key", () => {
   assert.equal(translate(resources, "ja", "no.such.key"), "no.such.key");
 });
 
-test("unknown locales use English", () => {
-  assert.equal(normalizeLocale("fr"), "en");
+test("supported locales normalize; unknown locales use English", () => {
+  assert.equal(normalizeLocale("fr"), "fr");
+  assert.equal(normalizeLocale("es"), "es");
   assert.equal(normalizeLocale("ja"), "ja");
+  assert.equal(normalizeLocale("de"), "en");
+});
+
+test("French and Spanish resolve translated UI strings", () => {
+  assert.equal(translate(resources, "fr", "submit.submit"), "Lancer l’analyse");
+  assert.equal(translate(resources, "es", "submit.submit"), "Iniciar análisis");
+  assert.notEqual(translate(resources, "fr", "common.deaths"), translate(resources, "en", "common.deaths"));
+  assert.notEqual(translate(resources, "es", "common.deaths"), translate(resources, "en", "common.deaths"));
+  assert.equal(
+    translate(resources, "fr", "submit.drop_limits", { mb: 500 }),
+    "MP4 / MOV • Jusqu’à 500 Mo",
+  );
+  assert.equal(
+    translate(resources, "es", "submit.drop_limits", { mb: 500 }),
+    "MP4 / MOV • Hasta 500 MB",
+  );
+});
+
+test("a missing French or Spanish key still falls back to English", () => {
+  const partial = { en: { "only.en": "Hello {name}" }, fr: {}, es: {} };
+  assert.equal(translate(partial, "fr", "only.en", { name: "Rin" }), "Hello Rin");
+  assert.equal(translate(partial, "es", "only.en", { name: "Rin" }), "Hello Rin");
 });
 
 test("every public coaching state has English and Japanese text", () => {
@@ -55,7 +83,7 @@ test("every public coaching state has English and Japanese text", () => {
 });
 
 test("the review page has no engineering-style validation warning", () => {
-  for (const locale of ["en", "ja"]) {
+  for (const locale of ["en", "ja", "fr", "es"]) {
     for (const value of Object.values(resources[locale])) {
       assert.doesNotMatch(value, /unverified wording|Re-checked with today's evidence rules/i);
       assert.doesNotMatch(value, /未検証の表現|現在の証拠ルールで再確認/);
@@ -77,8 +105,11 @@ test("the unofficial and trademark notices have English and Japanese text", () =
   );
 });
 
-test("English and Japanese define the same keys", () => {
-  assert.deepEqual(Object.keys(resources.ja).sort(), Object.keys(resources.en).sort());
+test("English, Japanese, French, and Spanish define the same keys", () => {
+  const english = Object.keys(resources.en).sort();
+  assert.deepEqual(Object.keys(resources.ja).sort(), english);
+  assert.deepEqual(Object.keys(resources.fr).sort(), english);
+  assert.deepEqual(Object.keys(resources.es).sort(), english);
 });
 
 test("payment terms do not promise an administrator refund", () => {
@@ -155,14 +186,14 @@ test("the undetermined game-language failure has the approved English and Japane
     translate(resources, "en", key),
     "We couldn't determine the game's display language from this recording, so the recording "
       + "couldn't be analyzed. Make sure the recording includes the beginning of the battle and "
-      + "that the game interface is clearly visible. Currently, English and Japanese game "
-      + "displays are supported.",
+      + "that the game interface is clearly visible. Currently, English, Japanese, French, and "
+      + "Spanish game displays are supported.",
   );
   assert.equal(
     translate(resources, "ja", key),
     "この録画からゲームの表示言語を判別できなかったため、録画を分析できませんでした。"
       + "録画にバトルの開始部分が含まれていて、ゲーム画面がはっきり映っていることを確認してください。"
-      + "現在対応しているゲームの表示言語は英語と日本語です。",
+      + "現在対応しているゲームの表示言語は英語・日本語・フランス語・スペイン語です。",
   );
 });
 

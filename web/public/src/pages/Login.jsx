@@ -1,11 +1,15 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { LocaleLink as Link } from "../LocaleLink.jsx";
+import { useLocale } from "../i18n/LocaleContext.jsx";
+import { withLocale } from "../i18n/paths.js";
 import { AccountBar } from "../AccountBar.jsx";
 import { loginAccount } from "../api.js";
 import { useT } from "../i18n/LocaleContext.jsx";
 
 export function LoginPage() {
   const navigate = useNavigate();
+  const { locale } = useLocale();
   const t = useT();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -18,7 +22,7 @@ export function LoginPage() {
     setBusy(true);
     try {
       await loginAccount({ email, password });
-      navigate("/");
+      navigate(withLocale(locale, "/"));
     } catch (exc) {
       setError(exc.message);
       setBusy(false);

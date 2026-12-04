@@ -26,7 +26,12 @@ from public_site.errors import (
     REVIEW_CODE_INTERRUPTED,
 )
 from public_site.frames import extract_frames
-from public_site.models import CoachingOutcome, Submission
+from public_site.models import (
+    EMPTY_COACHING_OUTCOMES,
+    SUCCESSFUL_COACHING_OUTCOMES,
+    CoachingOutcome,
+    Submission,
+)
 from public_site.recording_publish import MISMATCH, downloaded_matches
 from public_site.service import SubmissionService, _remove_tree
 from public_site.settings import PublicSettings
@@ -43,6 +48,8 @@ from splatoon3_ai_coach.cli.analyze import GAME_LANGUAGE_UNDETERMINED_EXIT_CODE
 from splatoon3_ai_coach.cli.coach_inputs import NO_COACHING_UNITS_EXIT_CODE
 from splatoon3_ai_coach.coach.artifacts import (
     ArtifactError,
+    CoachingIndexEntry,
+    coach_inputs_dir,
     coach_prototype_dir,
     coaching_index_path,
     load_required_assessment,
@@ -269,7 +276,7 @@ class PublicWorker:
 
         if load_verified_publication(self.service.settings.root, submission.id) is None:
             return False
-        if submission.outcome not in {"coached", "no_deaths"}:
+        if submission.outcome not in SUCCESSFUL_COACHING_OUTCOMES:
             return False
         submission.status = "complete"
         submission.error = None
@@ -279,7 +286,9 @@ class PublicWorker:
         self.service.note_analysis_completed(submission.id)
         if submission.input_type == "review_code":
             self._hand_off_recording(submission)
-        notice = "no_moments" if submission.outcome == "no_deaths" else "ready"
+        notice = (
+            "no_moments" if submission.outcome in EMPTY_COACHING_OUTCOMES else "ready"
+        )
         self.service.note_terminal(submission, notice)
         self.service.release_source_video(submission)
         return True
@@ -332,6 +341,12 @@ class PublicWorker:
         """Run one claimed submission. The slot is released on every path."""
         try:
             if self.telemetry is not None:
+                # Recover when the store was requeued without open_next_run.
+                best_effort(
+                    "ensure_queued_run",
+                    self.telemetry.ensure_queued_run,
+                    submission.id,
+                )
                 best_effort("started", self.telemetry.started, submission.id)
             self._execute(submission)
         except Exception:
@@ -436,12 +451,26 @@ class PublicWorker:
         code = self._stage(submission, Stage.COACH_INPUTS, inputs)
         if code == NO_COACHING_UNITS_EXIT_CODE:
             self._capture_trace(submission, analysis)
+            # No DEATH_EPISODE candidates were built.
             self._complete(submission, "no_deaths", game_language)
             return
         if code:
             self._fail(submission, COACHING_FAILED, stage=Stage.COACH_INPUTS)
             return
         self._capture_trace(submission, analysis)
+        selected = _selected_coaching_units(analysis)
+        if selected is None:
+            self._fail(
+                submission,
+                COACHING_FAILED,
+                stage=Stage.COACH_INPUTS,
+                diagnostic=Diagnostic.MISSING_ARTIFACT,
+            )
+            return
+        if not selected:
+            # Soft empty: units exist, but importance ranking selected none.
+            self._complete(submission, "no_moments", game_language)
+            return
         prototype = coach_argv(
             self.settings,
             analysis,
@@ -485,10 +514,12 @@ class PublicWorker:
         outcome: CoachingOutcome,
         game_language: GameLanguage,
     ) -> None:
-        """Finish successfully. ``no_deaths`` is a valid empty result, not a failure.
+        """Finish successfully. Empty outcomes are soft successes, not failures.
 
-        Writes ``.pipeline_ready.json`` then runs synchronous fenced publication
-        when reporting is enabled, before marking the submission ``complete``.
+        ``no_deaths`` means no death episodes. ``no_moments`` means units
+        existed but none were selected for the LLM. Writes
+        ``.pipeline_ready.json`` then runs synchronous fenced publication when
+        reporting is enabled, before marking the submission ``complete``.
         """
         analysis = self._analysis_dir(submission)
         if analysis is not None:
@@ -527,7 +558,7 @@ class PublicWorker:
                 game_language=game_language,
                 outcome=TelemetryOutcome(outcome),
             )
-        notice = "no_moments" if outcome == "no_deaths" else "ready"
+        notice = "no_moments" if outcome in EMPTY_COACHING_OUTCOMES else "ready"
         self.service.note_analysis_completed(submission.id)
         if not published:
             self.service.note_report_completed(submission.id)
@@ -686,11 +717,21 @@ class PublicWorker:
                 self._wake.clear()
 
 
+def _selected_coaching_units(analysis: Path) -> list[CoachingIndexEntry] | None:
+    """Selected coach-inputs entries, or ``None`` when the index is unreadable."""
+    try:
+        index = read_coaching_index(coach_inputs_dir(analysis))
+    except (ArtifactError, FileNotFoundError, OSError, ValueError):
+        return None
+    return [entry for entry in index.entries if entry.selected_for_llm]
+
+
 def _required_coaching_outputs_valid(analysis: Path) -> tuple[bool, str | None]:
     """Require a valid, non-skipped LLM assessment for every selected unit."""
     try:
-        input_index = read_coaching_index(analysis / "coach_inputs")
-        required = [entry for entry in input_index.entries if entry.selected_for_llm]
+        required = _selected_coaching_units(analysis)
+        if required is None:
+            return False, "missing coach-inputs index"
         if not required:
             return False, "missing selected CoachInput units"
         prototype = read_prototype_index(coach_prototype_dir(analysis))

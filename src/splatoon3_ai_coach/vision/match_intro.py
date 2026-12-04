@@ -85,14 +85,21 @@ def _best_named_match(
 
 
 # Optional filename prefixes (folder already selects language).
-_TEMPLATE_ID_PREFIXES: tuple[str, ...] = ("en-", "ja-", "jp-", "eg-")
+_TEMPLATE_ID_PREFIXES: tuple[str, ...] = (
+    "en-",
+    "ja-",
+    "jp-",
+    "eg-",  # typo for en-
+    "es-",
+    "fr-",
+)
 
 
 def _template_id_from_stem(stem: str) -> str:
     """Map a template filename stem to a canonical battle_mode_id / stage_id.
 
     Accepts bare IDs (``turf_war``) or language-tagged names
-    (``en-turf_war``, ``jp-mahi_mahi_resort``, ``eg-…`` typo for ``en-``).
+    (``en-turf_war``, ``jp-mahi_mahi_resort``, ``es-tower_control``, ``fr-…``).
     """
     lower = stem.lower()
     for prefix in _TEMPLATE_ID_PREFIXES:

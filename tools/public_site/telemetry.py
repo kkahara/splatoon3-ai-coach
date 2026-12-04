@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 import psycopg
 from loguru import logger
+from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field
@@ -96,6 +97,7 @@ class CoachingOutcome(StrEnum):
 
     COACHED = "coached"
     NO_DEATHS = "no_deaths"
+    NO_MOMENTS = "no_moments"
 
 
 class GameLanguage(StrEnum):
@@ -107,6 +109,8 @@ class GameLanguage(StrEnum):
 
     EN = "en"
     JA = "ja"
+    FR = "fr"
+    ES = "es"
 
 
 class Diagnostic(StrEnum):
@@ -170,7 +174,10 @@ _SCHEMA = (
         attempt integer NOT NULL CHECK (attempt > 0),
         user_id uuid REFERENCES users (id) ON DELETE SET NULL,
         is_guest boolean NOT NULL,
-        game_language text CHECK (game_language IS NULL OR game_language IN ('en', 'ja')),
+        game_language text CHECK (
+            game_language IS NULL
+            OR game_language IN ('en', 'ja', 'fr', 'es')
+        ),
         game_language_required boolean NOT NULL DEFAULT true,
         status text NOT NULL CHECK (
             status IN (
@@ -237,8 +244,17 @@ _SCHEMA = (
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS llm_provider text",
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS coaching_outcome text CHECK (
-        coaching_outcome IS NULL OR coaching_outcome IN ('coached', 'no_deaths')
+        coaching_outcome IS NULL
+        OR coaching_outcome IN ('coached', 'no_deaths', 'no_moments')
     )
+    """,
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_coaching_outcome_check",
+    """
+    ALTER TABLE job_runs ADD CONSTRAINT job_runs_coaching_outcome_check
+        CHECK (
+            coaching_outcome IS NULL
+            OR coaching_outcome IN ('coached', 'no_deaths', 'no_moments')
+        )
     """,
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS llm_model text",
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS snapshot_schema_version integer",
@@ -258,13 +274,23 @@ _SCHEMA = (
     # detected language); every row created afterwards defaults to true.
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS game_language text
-        CHECK (game_language IS NULL OR game_language IN ('en', 'ja'))
+        CHECK (game_language IS NULL OR game_language IN ('en', 'ja', 'fr', 'es'))
     """,
     """
     ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS game_language_required boolean
         NOT NULL DEFAULT false
     """,
     "ALTER TABLE job_runs ALTER COLUMN game_language_required SET DEFAULT true",
+    # Widen allowlist for installs that still have the EN/JA-only check.
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_game_language_check",
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_game_language_allowed",
+    """
+    ALTER TABLE job_runs ADD CONSTRAINT job_runs_game_language_allowed
+        CHECK (
+            game_language IS NULL
+            OR game_language IN ('en', 'ja', 'fr', 'es')
+        )
+    """,
     "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_completed_has_game_language",
     """
     ALTER TABLE job_runs ADD CONSTRAINT job_runs_completed_has_game_language
@@ -363,6 +389,84 @@ class TelemetryStore:
                 (run_id,),
             )
         return run_id
+
+    def open_next_run(self, submission_id: str) -> str | None:
+        """Open attempt N+1 after a terminal failed/interrupted attempt.
+
+        Idempotent: when the latest attempt is already non-terminal, return its
+        ``run_id`` without inserting. Concurrent callers serialize on
+        ``FOR UPDATE`` of the latest row; ``UNIQUE (submission_id, attempt)``
+        is the final guard against duplicate attempts. Completed/expired
+        latest attempts are not reopened here.
+        """
+        run_id = str(uuid.uuid4())
+        with self._conn() as conn:
+            latest = conn.execute(
+                """
+                SELECT run_id, attempt, status, user_id, is_guest,
+                       video_seconds, size_bytes, width, height
+                FROM job_runs
+                WHERE submission_id = %s
+                ORDER BY attempt DESC
+                LIMIT 1
+                FOR UPDATE
+                """,
+                (submission_id,),
+            ).fetchone()
+            if latest is None:
+                return None
+            status = RunStatus(latest["status"])
+            if status in {
+                RunStatus.SUBMITTED,
+                RunStatus.VALIDATING,
+                RunStatus.QUEUED,
+                RunStatus.RUNNING,
+            }:
+                return str(latest["run_id"])
+            if status not in {RunStatus.FAILED, RunStatus.INTERRUPTED}:
+                return None
+            next_attempt = int(latest["attempt"]) + 1
+            try:
+                with conn.transaction():
+                    row = conn.execute(
+                        """
+                        INSERT INTO job_runs
+                            (run_id, submission_id, attempt, user_id, is_guest,
+                             status, queued_at, video_seconds, size_bytes,
+                             width, height)
+                        VALUES
+                            (%s, %s, %s, %s, %s, 'queued', now(),
+                             %s, %s, %s, %s)
+                        RETURNING run_id
+                        """,
+                        (
+                            run_id,
+                            submission_id,
+                            next_attempt,
+                            latest["user_id"],
+                            latest["is_guest"],
+                            latest["video_seconds"],
+                            latest["size_bytes"],
+                            latest["width"],
+                            latest["height"],
+                        ),
+                    ).fetchone()
+                    conn.execute(
+                        "INSERT INTO job_events (run_id, kind) VALUES (%s, 'queued')",
+                        (row["run_id"],),
+                    )
+            except UniqueViolation:
+                raced = self._latest(conn, submission_id)
+                return None if raced is None else str(raced["run_id"])
+        return str(row["run_id"])
+
+    def ensure_queued_run(self, submission_id: str) -> str | None:
+        """Ensure a non-terminal telemetry run exists before worker ``started``.
+
+        Recovery when a local requeue raced ahead of ``open_next_run``. Same
+        idempotent rules as ``open_next_run``.
+        """
+        return self.open_next_run(submission_id)
 
     def upload_confirmed(self, submission_id: str) -> bool:
         """Record confirmation without changing the run status."""
