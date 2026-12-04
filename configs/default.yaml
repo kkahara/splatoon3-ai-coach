@@ -72,7 +72,7 @@ extraction:
     death_text: [0.20, 0.25, 0.80, 0.70]
 
 vision:
-  # Game UI language (en|ja) is not configured here. The pre-scan probe
+  # Game UI language (en|ja|fr|es) is not configured here. The pre-scan probe
   # (vision.game_language) resolves it once per analysis from the recording,
   # before detectors are built; text template packs then load only from
   # template_dir/<language>/. Detectors never infer language per frame.
@@ -81,6 +81,8 @@ vision:
     tesseract_languages:
       en: eng
       ja: jpn
+      fr: fra
+      es: spa
   enabled_detectors: ["timer", "death", "splat", "respawn", "active_gameplay", "map_overlay", "player_count", "special_gauge", "match_intro", "ready", "low_ink", "score", "zone_control"]
   # Sole visual-analysis sampling rate. Detectors do not schedule themselves.
   hud_cadence_fps: 2.0

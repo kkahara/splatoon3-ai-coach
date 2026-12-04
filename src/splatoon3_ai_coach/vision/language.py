@@ -5,10 +5,12 @@ Layout convention for detector template roots::
     calibration/templates/<detector>/
       en/   # English text / keyword templates
       ja/   # Japanese text / keyword templates
+      fr/   # French text / keyword templates
+      es/   # Spanish text / keyword templates
 
     calibration/templates/death/
-      ouch/en/   ouch/ja/
-      splatted/en/   splatted/ja/
+      ouch/en/   ouch/ja/   ouch/fr/   ouch/es/
+      splatted/en/   splatted/ja/   splatted/fr/   splatted/es/
 
 The game language is resolved once per analysis by the pre-scan probe
 (``vision/game_language.py``, contract in ``vision/GAME_LANGUAGE.md``) before
