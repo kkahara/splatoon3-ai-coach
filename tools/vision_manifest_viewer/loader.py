@@ -680,7 +680,6 @@ def _load_lifecycle_config(config_path: Path | None) -> dict[str, int | float | 
     defaults: dict[str, int | float | bool] = {
         "countdown_present_min_observations": 2,
         "countdown_absent_min_observations": 2,
-        "awaiting_control_absent_min_observations": 2,
         "active_again_min_observations": 3,
         "active_again_max_gap_observations": 1,
         "max_respawn_observation_seconds": 30.0,

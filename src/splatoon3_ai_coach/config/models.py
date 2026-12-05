@@ -374,9 +374,6 @@ class MapInkAnalyzerConfig(BaseModel):
     geometry_dir: Path | None = None
     # Minimum seconds between MapObservations while the map stays open.
     sample_interval_seconds: float = Field(default=1.0, ge=0)
-    # DEPRECATED / IGNORED by production polygon sampling. Config compatibility
-    # only: painted fraction is not confidence or observation quality.
-    min_usable_confidence: float = Field(default=0.15, ge=0, le=1)
     write_diagnostics: bool = False
     # Sticky HUD roster-slot hue binding (not a detector enable flag).
     team_color_calibration_enabled: bool = True
@@ -530,9 +527,6 @@ class LifecycleFusionConfig(BaseModel):
 
     countdown_present_min_observations: int = Field(default=2, ge=1)
     countdown_absent_min_observations: int = Field(default=2, ge=1)
-    # Unused: RESPAWNED now arms awaiting_control directly, since the plate
-    # ending already means control has not returned. Kept for config compat.
-    awaiting_control_absent_min_observations: int = Field(default=2, ge=1)
     # Positives needed to exit awaiting_control → alive (ACTIVE_AGAIN).
     active_again_min_observations: int = Field(default=3, ge=1)
     # Allowed consecutive control-absent frames without clearing the present

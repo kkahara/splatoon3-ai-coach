@@ -35,11 +35,11 @@ geometry or mode-specific layouts are selected.
   floor (the same configured threshold fusion uses), and sampling cadence gates.
 - Missing, invalid or wrong-stage polygons produce no observation. There is
   no production rectangle fallback.
-- Low/zero classified fraction is not a validity failure. The legacy
-  `map_ink.min_usable_confidence` setting is retained for config compatibility
-  but is ignored for production polygon observations. The map-ink `confidence`
-  field has been removed. Coverage is never a quality score; actual detector
-  confidence remains separate.
+- Low/zero classified fraction is not a validity failure. The former
+  `map_ink.min_usable_confidence` setting was removed (it was never applied to
+  production polygon observations). The map-ink `confidence` field has also
+  been removed. Coverage is never a quality score; actual detector confidence
+  remains separate.
 - The map detector's existing heuristics are unchanged; this registration
   change does not establish detection accuracy on every obscured/incorrect frame.
 

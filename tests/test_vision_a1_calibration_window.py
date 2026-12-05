@@ -406,7 +406,6 @@ def test_valid_polygon_keeps_zero_and_low_coverage(tmp_path: Path, painted: bool
         ),
     )
     app.vision.map_ink.geometry_dir = tmp_path
-    app.vision.map_ink.min_usable_confidence = 0.99
     _scan(map_ctx, _pre_match(roster=False))
     _scan(map_ctx, _match(15.0, 16.0))
     image = np.full_like(_GOOD, 80)

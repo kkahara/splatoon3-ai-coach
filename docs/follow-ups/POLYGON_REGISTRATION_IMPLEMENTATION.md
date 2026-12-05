@@ -25,7 +25,7 @@ recording reprocessing were not part of closeout.
 - Production no longer loads rectangular packs or falls back to rectangle unions. Old rectangle YAML and explicit historical helper support remain inactive compatibility. Older root polygons have been replaced.
 - The metric is visible ink coverage within the registered gameplay polygon; the outline is not a claim about paintable terrain. One Mahi-Mahi polygon is used throughout the match. Submerged/unpainted surfaces stay in the denominator.
 - Circular hue centers use a circular median within HUD slots and across accepted frames. Tolerance remains ±15 OpenCV units, saturation >=70, brightness >=40. No color conversion, object exclusions, automatic alignment, terrain segmentation or tide/mode-specific layouts were added.
-- Low/zero ink fraction no longer rejects a valid sample. The misleading paint `confidence` field was removed. Legacy `map_ink.min_usable_confidence` is ignored for production sampling.
+- Low/zero ink fraction no longer rejects a valid sample. The misleading paint `confidence` field was removed. Legacy `map_ink.min_usable_confidence` was removed (it was never applied to production sampling).
 - Stage identity, Ready?, calibrated team colors, positive overlay reading and cadence checks remain. Sampling now also applies the existing map-overlay confidence floor (0.50), already used by fusion. A wrong-stage polygon is rejected.
 - New observations contain `sample_polygon_sha256`, computed over the normalized registered polygon. This provides geometry provenance without a new geometry registry or game-clock persistence.
 - Sparse video-time observations, existing ScenarioContext selection and match-end filtering remain; no continuous ink fusion or event-ownership changes.

@@ -46,7 +46,6 @@ def _life_cfg(**overrides: int | float | bool) -> LifecycleFusionConfig:
     base = dict(
         countdown_present_min_observations=2,
         countdown_absent_min_observations=2,
-        awaiting_control_absent_min_observations=2,
         active_again_min_observations=3,
         active_again_max_gap_observations=1,
         max_respawn_observation_seconds=30.0,

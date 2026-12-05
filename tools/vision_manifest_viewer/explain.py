@@ -440,7 +440,7 @@ def _explain_phase_change(
             checks=[
                 EvidenceCheck(
                     ok=True,
-                    label="control absent sustained (awaiting_control_absent_min)",
+                    label="RESPAWNED arms awaiting_control directly (plate end)",
                 ),
                 EvidenceCheck(
                     ok=sj is not False,

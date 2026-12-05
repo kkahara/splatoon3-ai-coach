@@ -188,7 +188,6 @@ vision:
     enabled: true
     geometry_dir: ../configs/stage_maps
     sample_interval_seconds: 1.0
-    min_usable_confidence: 0.15
     write_diagnostics: false
     team_color_calibration_enabled: true
     calibration_window_seconds: 60
@@ -251,7 +250,6 @@ vision:
   lifecycle:
     countdown_present_min_observations: 2
     countdown_absent_min_observations: 2
-    awaiting_control_absent_min_observations: 2
     active_again_min_observations: 2
     active_again_max_gap_observations: 1
     active_again_mid_tier_delay_seconds: 2.5

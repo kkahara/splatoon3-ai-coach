@@ -215,13 +215,12 @@ vision:
     match_threshold: 0.72
     deadline_seconds: 30.0
   # 2D map ink while MAP_OVERLAY is present. Not a GameEvent. Requires resolved
-  # match_intro identity + stage geometry pack. Off by default.
+  # match_intro identity + stage geometry pack. Enabled here; still gated on
+  # stage identity at analyze time.
   map_ink:
     enabled: true
     geometry_dir: "../configs/stage_maps"
     sample_interval_seconds: 1.0
-    # DEPRECATED / IGNORED in production; retained for old config compatibility.
-    min_usable_confidence: 0.15
     write_diagnostics: false
     # Sticky HUD roster-slot binding; YAML HSV is fallback until latch.
     team_color_calibration_enabled: true
@@ -278,8 +277,7 @@ vision:
     confirm_readings: 2
     # Unconfirmed change: keep the accepted count only if read this recently.
     hold_seconds: 1.0
-  # Top-right circular Special gauge (vision). Off by default — enable
-  # "special_gauge" in enabled_detectors after real-video validation.
+  # Top-right circular Special gauge (vision). Enabled in enabled_detectors.
   # Do NOT reuse extraction.hud.special_gauge (misaligned top-center box).
   special_gauge:
     roi: [0.875000, 0.025926, 0.976562, 0.204630]
@@ -379,8 +377,6 @@ vision:
   lifecycle:
     countdown_present_min_observations: 2
     countdown_absent_min_observations: 2
-    # Unused: RESPAWNED arms awaiting_control directly (plate end == no control).
-    awaiting_control_absent_min_observations: 2
     active_again_min_observations: 2
     active_again_max_gap_observations: 1
     # HUD+timer mid-tier cannot fire until this long after latch arm.
