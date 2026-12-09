@@ -1,12 +1,9 @@
 # Queue B Order 4 — execution ledger (phased)
 
 Date: 2026-12-08  
-Status: **Empty — Order 4 UNSIGNED; no build, activation, or production change**  
-Checkpoint: Order 3 complete; Order 4 controlled and ready for its authorization
-decision only.
-
-Readiness: [ORDER4_DEPLOYMENT_READINESS.md](2026-12-08_QUEUE_B_ORDER4_DEPLOYMENT_READINESS.md)  
-Auth: [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md) (**unsigned**)
+Status: **Build-only in progress** — activation / Order 5 **not** authorized  
+Auth: [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md)
+(**APPROVED build-only**)
 
 **Rule:** Built ≠ Activated ≠ Verified ≠ Order 5 GO.  
 A successful image build is **not** permission to activate.
@@ -17,7 +14,7 @@ in §Activated / §Verified / §Rollback only.
 
 ---
 
-## Independent identity block (fill once; never overwrite)
+## Independent identity block
 
 ### Source commit hashes
 
@@ -25,10 +22,11 @@ in §Activated / §Verified / §Rollback only.
 |-------|-------|------------|-----|
 | Commit A | `206488ac7d86920b3856cb0250f76470e97e9a45` | Order 3 | — |
 | Commit B | `1bbfe958c227d65b1b4bfed82a8fa92a59b33d9b` | Order 3 | — |
-| Commit C (build tip) | `995ad01e107f4b364a01f803883a9c9b8b4d3fa9` | Order 3 | — |
-| Build-time `git rev-parse HEAD` | *(record at build; must equal C)* | | |
+| Commit C | `995ad01e107f4b364a01f803883a9c9b8b4d3fa9` | Order 3 | — |
+| Build checkout | `dfc7b3ee69445c3118929ad2430a34e1c3d8308f` | 2026-12-08 | build-only auth |
+| Build-time `git rev-parse HEAD` | *(fill at build)* | | |
 
-### T0 image digest (pre-activate; immutable)
+### T0 image digest (pre-activate; immutable) — not required for build-only
 
 | Field | Value | Filled UTC | By |
 |-------|-------|------------|-----|
@@ -48,11 +46,11 @@ in §Activated / §Verified / §Rollback only.
 
 | Field | Value | Filled UTC | By |
 |-------|-------|------------|-----|
-| Build UTC | | | |
-| Build host / arch | | | |
-| New image Id / digest | | | |
-| Ship tag (≠ sole `dual-url-latest`) | | | |
-| OCI / GIT_SHA label | | | |
+| Build UTC | *(fill at build)* | | |
+| Build host / arch | *(fill at build)* | | |
+| New image Id / digest | *(fill at build)* | | |
+| Ship tag | `s3-coaching-app:order4-dfc7b3e` (planned) | | |
+| OCI / GIT_SHA label | must = build checkout | | |
 
 ---
 
@@ -60,77 +58,32 @@ in §Activated / §Verified / §Rollback only.
 
 | Field | Value |
 |-------|-------|
-| Auth covering build | Signed? Y/N — ref |
-| New digest matches identity block | Y/N |
-| **Activated under this build?** | **No** unless §Activated filled under auth |
-
-Stop allowed here.
+| Auth covering build | **Yes** — build-only 2026-12-08 |
+| Worktree | *(fill)* |
+| New digest matches identity block | *(fill)* |
+| Artifact inspection | *(fill)* |
+| **Activated under this build?** | **No** (build-only) |
 
 ---
 
 ## §Activated
 
-| Field | Value |
-|-------|-------|
-| Auth covering activate | Signed? Y/N — ref |
-| **Activation timestamp (UTC)** | |
-| Compose image ref used | |
-| Running digest after recreate | must equal **New image digest** above |
-| Recreate command | |
-| T0 / rollback identity unchanged | **Must remain as recorded above** |
+**Not authorized** under build-only. Leave blank.
 
 ---
 
 ## §Verified
 
-Record each result independently (do not collapse into a single “OK”).
-
-| Check | Pass Y/N | Evidence / notes | Checked UTC |
-|-------|----------|------------------|-------------|
-| Running digest == New image digest | | | |
-| uid=10001 | | | |
-| HOME=/data/public writable | | | |
-| DB runtime user=`coach_app` | | | |
-| DB migrate user=`coach_migrator` | | | |
-| `/api/config` 200 | | | |
-| Egress deny spot-check | | | |
-| Egress allow spot-check | | | |
-| Smoke (auth / share / webhook) | | | |
-
-| Ship set **Deployed** | **Yes only if all Pass and §Rollback Decision = none/not required** |
+**Not authorized** under build-only. Leave blank.
 
 ---
 
-## §Rollback decision and evidence (if applicable)
+## §Rollback decision and evidence
 
-Fill only if abort/rollback runs. **Do not edit** T0 rollback identity block;
-reference it.
-
-| Field | Value |
-|-------|-------|
-| Rollback decision | none / abort-before-activate / rollback-after-activate |
-| Decision UTC | |
-| Reason | |
-| Target digest used | must equal **T0 rollback image Id / digest** (or documented exception) |
-| Command executed | |
-| Post-rollback running digest | |
-| Post-rollback `/api/config` | |
-| Rollback accepted Y/N | |
-| Evidence refs (log paths, inspect output) | |
+N/A until an activate attempt. Do not edit T0 rollback identity block.
 
 ---
 
 ## §Order 5
 
-Not part of this ledger. Separate authorization required.
-
----
-
-## Current authorization posture
-
-| Item | State |
-|------|-------|
-| Order 4 auth | **Unsigned** |
-| Build | **Not authorized** |
-| Activation | **Not authorized** |
-| Production change | **Not authorized** |
+Not authorized.

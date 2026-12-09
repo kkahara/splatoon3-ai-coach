@@ -21,8 +21,8 @@ Orders 4–5: **not** authorized. No image activate / prod changes under this au
 ## Verification (post-commit)
 
 - Boundary exclude list remains uncommitted (tower / `config/models.py` / FR–ES).  
-- `main` ahead of `origin/main` by Order 3 commits only (plus any prior local).  
-- No deploy / image activation performed.
+- `origin/main` published through hygiene tip `dfc7b3e…` (and follow-on docs).  
+- No production image activation of the Accepted ship set under Order 3.
 
 ## Three-state (Accepted ship set code)
 
@@ -33,10 +33,7 @@ Orders 4–5: **not** authorized. No image activate / prod changes under this au
 | R2 WT | Yes CLOSED | **No** (deferred) | **No** |
 | Audit docs | — | **Yes** (C) | n/a |
 
-**Order 3 complete.** Next: complete the Order 4 pre-sign confirmation gate  
-([ORDER4_DEPLOYMENT_READINESS.md](2026-12-08_QUEUE_B_ORDER4_DEPLOYMENT_READINESS.md)),  
-keep Built/Activated/Verified separate in  
-[ORDER4_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md),  
-then consider signing [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md).  
-A successful build is not permission to activate. Orders 4–5 remain separate.
+**Order 3 complete.** Order 4 **build-only** signed — see
+[ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md).
+Activation and Order 5 remain separate. Built ≠ Activated.
 Do not treat `dual-url-latest` as the final release image.

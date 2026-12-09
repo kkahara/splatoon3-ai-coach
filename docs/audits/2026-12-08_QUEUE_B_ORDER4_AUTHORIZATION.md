@@ -1,52 +1,49 @@
-# Authorization request — Order 4 (UNSIGNED)
+# Authorization — Order 4 **build-only**
 
 Date: 2026-12-08  
-Status: **UNSIGNED — no build, no activate, no production change**  
-Checkpoint preserved; ready for an authorization decision only.  
-Prerequisite: final confirmation gate in  
-[ORDER4_DEPLOYMENT_READINESS.md](2026-12-08_QUEUE_B_ORDER4_DEPLOYMENT_READINESS.md)  
-Ledger: [ORDER4_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md)
-(independent fields; T0 rollback identity immutable after fill)  
-Order 3 complete: [ORDER3_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER3_EXECUTION_LOG.md)
+Status: **APPROVED — build-only** — Kenji Kahara (chat 2026-12-08: recommended
+next sequence).  
+
+**Explicitly excluded:** activation, deployment, Order 5, production compose
+recreate, env changes, egress changes, legacy `coach` SUPERUSER strip, S8
+legacy migrate.
+
+Prerequisite: [ORDER4_DEPLOYMENT_READINESS.md](2026-12-08_QUEUE_B_ORDER4_DEPLOYMENT_READINESS.md)  
+Ledger: [ORDER4_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md)  
+Order 3: [ORDER3_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER3_EXECUTION_LOG.md)
 
 ---
 
-## Phase rule (mandatory)
+## Build source
 
-| Phase | If authorized | Does **not** imply |
-|-------|---------------|--------------------|
-| **Build** | Produce image from tip `995ad01…`; record digest in ledger §Built | Activate, Deployed, Order 5 |
-| **Activate** | Point prod at that digest; recreate app; ledger §Activated | Verified / Deployed / Order 5 |
-| **Verify** | Run checks; ledger §Verified; Deployed only if pass | Order 5 GO |
-
-**A successful image build is not permission to activate.**  
-Signer may Approve **build-only**, or **build+activate+verify**, but must state which.
+| Field | Value |
+|-------|-------|
+| Build checkout | `dfc7b3ee69445c3118929ad2430a34e1c3d8308f` |
+| Contains Order 3 | A `206488ac…` + B `1bbfe958…` + C `995ad01e…` + Order 4 prep docs |
+| Clean worktree | Required; dirty main tower WIP must not be the build context |
+| Ship tag | Distinct from `dual-url-latest` (e.g. `s3-coaching-app:order4-dfc7b3e`) |
 
 ---
 
-## Pre-sign confirmation (all required)
+## What Approve authorizes
 
-Before Approve, reviewer confirms readiness gate filled for:
+1. Create/use a clean git worktree at `dfc7b3e…`.  
+2. `docker build` with `GIT_SHA=dfc7b3ee69445c3118929ad2430a34e1c3d8308f`.  
+3. Record source hashes, image digest, build results, artifact inspection in the
+   Order 4 execution ledger §Built / identity block.  
+4. **Stop for review.**
 
-1. Exact A/B/C hashes (tip = C).  
-2. Plan to capture T0 digest + exact rollback command.  
-3. New image digest recorded after build (before any activate).  
-4. DB `coach_app` / `coach_migrator` compatibility checks.  
-5. UID 10001 + writable `/data/public`.  
-6. Egress verification (no filter rewrite by default).  
-7. Abort conditions + rollback acceptance criteria.
+## What Approve does **not** authorize
 
-Dual-URL surgical image (`607ca4642366`) is **not** the ship identity.
+| Excluded |
+|----------|
+| Image activation / `docker compose … recreate` on production |
+| Pointing prod compose at the new image |
+| Order 5 production GO |
+| Any production configuration or DB change |
+| Overwriting T0 rollback identity (T0 may be captured later before activate) |
 
----
-
-## What Approve covers (signer must check one)
-
-- [ ] **Build only** — §Built; stop; separate auth required to activate.  
-- [ ] **Build + activate + verify** — all ledger sections under abort/rollback rules.  
-
-Out of scope either way: Order 5; legacy `coach` SUPERUSER strip; S8 legacy
-migrate; egress redesign; tower/R2 WT.
+**Built ≠ Activated.** A successful build is not permission to activate.
 
 ---
 
@@ -54,7 +51,5 @@ migrate; egress redesign; tower/R2 WT.
 
 | Role | Name | Date | Decision |
 |------|------|------|----------|
-| Release / Ops | __________________ | ______ | Approve / Reject |
-| Scope (required if Approve) | Build-only **or** Build+activate+verify: ________ | | |
-
-**Unsigned ⇒ no build, no activate.**
+| Release / Ops | Kenji Kahara | 2026-12-08 | **Approve build-only** |
+| Scope | Build+inspect+ledger only; no activate / deploy / Order 5 | | |

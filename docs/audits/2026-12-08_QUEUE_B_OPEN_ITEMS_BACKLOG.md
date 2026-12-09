@@ -1,9 +1,12 @@
 # Queue B — Open items backlog (deferred; not Order 4 blockers)
 
 Date: 2026-12-08  
-Stopping point: Order 3 **complete**; Order 4 prep + backlog on `origin/main`
-tip `e9023b7…`. Order 4 authorization **unsigned**. No build / activate /
-production change authorized.
+Stopping point: Order 3 **complete**; `origin/main` tip includes Order 4 prep.
+Hygiene baseline / Order 4 **build** checkout:
+`dfc7b3ee69445c3118929ad2430a34e1c3d8308f`.
+
+Order 4: **build-only signed** (activation / Order 5 still open).  
+No production activate authorized under build-only.
 
 This list is for **later**. It does not reopen Queue A Accepted CLOSED findings.
 
@@ -11,12 +14,13 @@ This list is for **later**. It does not reopen Queue A Accepted CLOSED findings.
 
 ## Release track (Queue B)
 
-| ID | Item | When |
-|----|------|------|
-| B-O4 | Sign Order 4: **build-only** or **build+activate+verify** | Next authorization decision |
-| B-O4E | Execute per signed scope; fill [ORDER4_EXECUTION_LOG](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md) (immutable T0 / digests) | After O4 sign |
-| B-O5 | Sign and execute Order 5 production GO | After Verified Deployed |
-| B-PUB | Push/publish `main` to `origin` | **Done** 2026-12-08 (`f0a8e72..e9023b7`) |
+| ID | Item | Status |
+|----|------|--------|
+| B-O4 | Order 4 authorization | **Build-only signed**; activate/verify still open |
+| B-O4E | Execute build; fill ledger §Built | In progress / see execution log |
+| B-O4A | Activate + verify (separate decision) | **Open** — not authorized by build-only |
+| B-O5 | Order 5 production GO | **Open** |
+| B-PUB | Push `main` to `origin` | **Done** (`f0a8e72..dfc7b3e` and follow-on docs) |
 
 ---
 
@@ -50,27 +54,15 @@ Source: [ORDER3_EXCEPTION_PACKETS](2026-12-08_QUEUE_B_ORDER3_EXCEPTION_PACKETS.m
 
 | ID | Item | Notes |
 |----|------|-------|
-| R2-D | R2 same-frame WT Deployed deferred | [R2 disposition](2026-12-08_QUEUE_B_ORDER3_R2_DISPOSITION.md); do not ship entangled score fusion |
+| R2-D | R2 same-frame WT Deployed deferred | [R2 disposition](2026-12-08_QUEUE_B_ORDER3_R2_DISPOSITION.md) |
 | R2-X | Optional later: disentangle R2-only commit from tower score | Engineering backlog |
-| TWR-1 | Uncommitted local tower score fusion / FR–ES packs / `config/models.py` score fields | **Keep out of Order 4 image**; decide later branch/commit strategy |
+| TWR-1 | Uncommitted local tower WIP on dirty main checkout | Keep out of Order 4 build context; isolate via dedicated branch/worktree later |
 
 ---
 
-## Git / publish checklist (main tree)
+## Explicit non-goals under build-only
 
-Local `main` was ahead of `origin/main` by Order 3 commits A/B/C. Order 4 prep
-docs should land as a docs-only commit before or with push.
-
-1. Confirm tip includes A/B/C (+ docs commit if used).  
-2. `git push origin main` (or PR → merge if required by branch protection).  
-3. Do **not** treat push as production activate.  
-4. Production image build/activate only under signed Order 4.
-
----
-
-## Explicit non-goals at this stopping point
-
-- No Order 4 build/activate.  
+- No production activate / compose recreate.  
 - No Order 5.  
 - No production config/DB change.  
 - No committing deferred tower experimental tree into the ship tip.

@@ -1,10 +1,11 @@
 # Queue B Order 4 — Deployment-readiness review
 
 Date: 2026-12-08  
-Status: **PREPARE only — Order 4 authorization NOT signed**  
-Does **not** authorize image build, activate, or production GO (Order 5).
+Status: **Build-only AUTHORIZED** (2026-12-08). Activation / Order 5 **not**
+authorized.
 
-**Checkpoint:** Order 3 **complete**. Orders 4–5 remain **separate** decisions.
+**Checkpoint:** Order 3 **complete**. Build checkout:
+`dfc7b3ee69445c3118929ad2430a34e1c3d8308f`.
 
 Ledger phases (mandatory — never collapse):
 
@@ -24,7 +25,7 @@ overwrite the original T0 rollback identity after activation.**
 
 Vocabulary: [THREE_STATE](2026-12-08_QUEUE_B_THREE_STATE_VOCABULARY.md)  
 Execution ledger: [ORDER4_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md)  
-Auth (unsigned): [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md)
+Auth (build-only signed): [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md)
 
 ---
 
@@ -35,7 +36,7 @@ Auth (unsigned): [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATI
 | Image | Role |
 |-------|------|
 | `s3-coaching-app:dual-url-latest` (`607ca4642366`) | Surgical Order 2 overlay — **not** ship identity |
-| Image from tip `995ad01…` | Order 4 candidate — **not Built** until authorized build |
+| Image from `dfc7b3e…` (contains A/B/C) | Order 4 build-only candidate |
 | `s3-coaching-app:rollback-pre-dual-url` | Rollback candidate — reconfirm digest at T0 |
 
 ---
@@ -50,8 +51,9 @@ Complete **every** row before signing Order 4 auth. Blank / Open ⇒ **do not si
 |-------|----------------|-----------------|----------|
 | Commit A | `206488ac7d86920b3856cb0250f76470e97e9a45` | Y (locked) | Order 3 log |
 | Commit B | `1bbfe958c227d65b1b4bfed82a8fa92a59b33d9b` | Y (locked) | Order 3 log |
-| Commit C (build tip) | `995ad01e107f4b364a01f803883a9c9b8b4d3fa9` | Y (locked) | Order 3 log |
-| Build checkout `git rev-parse HEAD` | Must equal C at build time | **Open** | Fill at build |
+| Commit C | `995ad01e107f4b364a01f803883a9c9b8b4d3fa9` | Y (locked) | Order 3 log |
+| Build checkout (hygiene tip) | `dfc7b3ee69445c3118929ad2430a34e1c3d8308f` | Y (policy) | Contains A/B/C + Order 4 prep docs |
+| Build-time `git rev-parse HEAD` | Must equal build checkout | Fill at build | Ledger |
 | Exclusions | No tower score / `config/models.py` score / R2 WT | Y (policy) | Boundaries |
 
 ### 2) Production T0 image digest and rollback command
