@@ -1,0 +1,16 @@
+# Narrow ops overlay: dual-URL + HOME on top of current production image.
+# Base is substituted at build time via --build-arg BASE_IMAGE=...
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+WORKDIR /app
+COPY tools/public_site/settings.py tools/public_site/settings.py
+COPY tools/public_site/app.py tools/public_site/app.py
+COPY tools/public_site/schema_bootstrap.py tools/public_site/schema_bootstrap.py
+COPY tools/public_site/db_roles.py tools/public_site/db_roles.py
+COPY src/splatoon3_ai_coach/cli/public_site.py src/splatoon3_ai_coach/cli/public_site.py
+ENV HOME=/data/public
+ARG GIT_SHA
+RUN printf '%s\n' "$GIT_SHA" > src/splatoon3_ai_coach/BUILD_COMMIT \
+ && echo "$GIT_SHA" | grep -Eqx '[0-9a-f]{40}'
+LABEL org.opencontainers.image.revision=$GIT_SHA
+LABEL s3coach.overlay=dual-url

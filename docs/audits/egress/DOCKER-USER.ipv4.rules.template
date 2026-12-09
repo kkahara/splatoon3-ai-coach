@@ -1,0 +1,49 @@
+# NON-APPLIED — DESIGN ONLY
+#
+# Illustrative iptables-filter DOCKER-USER fragment for IPv4.
+# Placeholders from live inventory only; do not paste invented CIDRs.
+# Requires ipsets: s3coach_app_src4, s3coach_exempt_src4,
+#                  s3coach_dst_internal4, s3coach_dst_https, s3coach_dst_smtp
+#
+# H1 fail-closed: WAN path never RETURNs unknown SIPs into unrestricted policy.
+#   known app  → allowlist else DROP
+#   exempt     → RETURN (other containers unchanged)
+#   otherwise  → DROP on -o __WAN_OIF__
+#
+# Refuse apply if __WAN_OIF__ unset. Baseline observed: DOCKER-USER -> RETURN only.
+
+*filter
+:DOCKER-USER - [0:0]
+
+# 1) Return path for allowed flows
+-A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+
+# 2) Verified internal destinations only (Postgres); not whole bridges
+-A DOCKER-USER -p tcp --dport 5432 -m set --match-set s3coach_dst_internal4 dst -j RETURN
+
+# 3) Optional: only if Phase 3 proves app DNS is forwarded on host FORWARD.
+# -A DOCKER-USER -p udp --dport 53 -d __ENGINE_DNS_IF_FORWARDED__ -j RETURN
+# -A DOCKER-USER -p tcp --dport 53 -d __ENGINE_DNS_IF_FORWARDED__ -j RETURN
+
+# --- WAN path (-o __WAN_OIF__) — H1 fail-closed identity ---
+
+# 4) Known app + HTTPS allowlist
+-A DOCKER-USER -o __WAN_OIF__ -p tcp --dport 443 -m set --match-set s3coach_app_src4 src -m set --match-set s3coach_dst_https dst -j RETURN
+
+# 5) Known app + SMTP allowlist
+-A DOCKER-USER -o __WAN_OIF__ -p tcp --dport 587 -m set --match-set s3coach_app_src4 src -m set --match-set s3coach_dst_smtp dst -j RETURN
+
+# 6) Known app, non-allowlisted WAN → DROP
+-A DOCKER-USER -o __WAN_OIF__ -m set --match-set s3coach_app_src4 src -j DROP
+
+# 7) Explicit exempt sources (other containers) → unchanged WAN
+-A DOCKER-USER -o __WAN_OIF__ -m set --match-set s3coach_exempt_src4 src -j RETURN
+
+# 8) Missing / unknown identity on WAN → DROP (fail-closed; not RETURN)
+# -A DOCKER-USER -o __WAN_OIF__ -m limit --limit 5/min -j LOG --log-prefix "s3coach-egress-deny "
+-A DOCKER-USER -o __WAN_OIF__ -j DROP
+
+# 9) Non-WAN forward → Docker
+-A DOCKER-USER -j RETURN
+
+COMMIT

@@ -1,0 +1,14 @@
+# NON-APPLIED — DESIGN ONLY
+# Disposable syntax-check fixture (H1 fail-closed shape). RFC5737 only.
+
+*filter
+:DOCKER-USER - [0:0]
+-A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+-A DOCKER-USER -p tcp --dport 5432 -m set --match-set s3coach_dst_internal4 dst -j RETURN
+-A DOCKER-USER -o eth0 -p tcp --dport 443 -m set --match-set s3coach_app_src4 src -m set --match-set s3coach_dst_https dst -j RETURN
+-A DOCKER-USER -o eth0 -p tcp --dport 587 -m set --match-set s3coach_app_src4 src -m set --match-set s3coach_dst_smtp dst -j RETURN
+-A DOCKER-USER -o eth0 -m set --match-set s3coach_app_src4 src -j DROP
+-A DOCKER-USER -o eth0 -m set --match-set s3coach_exempt_src4 src -j RETURN
+-A DOCKER-USER -o eth0 -j DROP
+-A DOCKER-USER -j RETURN
+COMMIT

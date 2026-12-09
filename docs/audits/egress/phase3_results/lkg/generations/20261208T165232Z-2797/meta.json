@@ -1,0 +1,11 @@
+{
+  "created_at": "2026-12-08T16:52Z",
+  "wan_oif": "eth0",
+  "ipv6_mode": "disable_on_coaching_networks",
+  "app_src_count": 1,
+  "exempt_src_count": 1,
+  "sha256": {
+    "ipsets.v4.txt": "52e2a0d3d71ab021d97e8d1811ba01178620762510581222a3861ad849bc3566",
+    "docker-user.v4.rules": "622f517aa0635dc2c468fdb1d5735166d56f7f5de9488bb25b210c444fe4c422"
+  }
+}

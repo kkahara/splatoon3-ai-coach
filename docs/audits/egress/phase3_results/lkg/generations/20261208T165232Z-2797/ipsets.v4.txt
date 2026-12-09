@@ -1,0 +1,15 @@
+create s3coach_app_src4 hash:ip family inet hashsize 64 maxelem 256 bucketsize 12 initval 0x3d78e5dc
+add s3coach_app_src4 172.19.0.3
+create s3coach_exempt_src4 hash:ip family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0x65d511a3
+add s3coach_exempt_src4 172.19.0.4
+create s3coach_dst_internal4 hash:ip family inet hashsize 64 maxelem 64 bucketsize 12 initval 0x1c79fb66
+add s3coach_dst_internal4 172.19.0.2
+create s3coach_dst_https hash:net family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0x12edbdc9
+add s3coach_dst_https 1.1.1.1
+add s3coach_dst_https 172.17.0.2
+create s3coach_dst_smtp hash:net family inet hashsize 64 maxelem 1024 bucketsize 12 initval 0x5303000b
+create s3coach_app_src4_new hash:ip family inet hashsize 64 maxelem 256 bucketsize 12 initval 0x916c1ac1
+create s3coach_exempt_src4_new hash:ip family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0xd17a4103
+create s3coach_dst_internal4_new hash:ip family inet hashsize 64 maxelem 64 bucketsize 12 initval 0x1e6ac2a9
+create s3coach_dst_https_new hash:net family inet hashsize 1024 maxelem 65536 bucketsize 12 initval 0x348c27e2
+create s3coach_dst_smtp_new hash:net family inet hashsize 64 maxelem 1024 bucketsize 12 initval 0x360507cc

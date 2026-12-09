@@ -1,0 +1,12 @@
+# NON-APPLIED — DESIGN ONLY
+# Disposable syntax-check fixture. TEST-NET / documentation addresses only.
+create s3coach_app_src4 hash:ip family inet hashsize 64 maxelem 256 -exist
+add s3coach_app_src4 192.0.2.10 -exist
+create s3coach_exempt_src4 hash:ip family inet hashsize 1024 maxelem 65536 -exist
+add s3coach_exempt_src4 192.0.2.30 -exist
+create s3coach_dst_internal4 hash:ip family inet hashsize 64 maxelem 64 -exist
+add s3coach_dst_internal4 192.0.2.20 -exist
+create s3coach_dst_https hash:net family inet hashsize 1024 maxelem 65536 -exist
+add s3coach_dst_https 198.51.100.0/24 -exist
+create s3coach_dst_smtp hash:net family inet hashsize 64 maxelem 1024 -exist
+add s3coach_dst_smtp 203.0.113.10/32 -exist

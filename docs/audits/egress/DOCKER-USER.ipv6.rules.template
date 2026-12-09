@@ -1,0 +1,27 @@
+# NON-APPLIED — DESIGN ONLY
+#
+# IPv6 mirror of DOCKER-USER.ipv4.rules.template (H3 mirror_deny_rules mode).
+# Use only when IPV6_MODE=mirror_deny_rules. Do not invent v6 members in git.
+# Requires ip6tables + ipsets: s3coach_app_src6, s3coach_exempt_src6,
+#   s3coach_dst_internal6, s3coach_dst_https6, s3coach_dst_smtp6
+#
+# Same H1 semantics: unknown SIP on WAN DROP, never unrestricted RETURN.
+
+*filter
+:DOCKER-USER - [0:0]
+
+-A DOCKER-USER -m conntrack --ctstate ESTABLISHED,RELATED -j RETURN
+
+-A DOCKER-USER -p tcp --dport 5432 -m set --match-set s3coach_dst_internal6 dst -j RETURN
+
+# -A DOCKER-USER -p udp --dport 53 -d __ENGINE_DNS_IF_FORWARDED_V6__ -j RETURN
+# -A DOCKER-USER -p tcp --dport 53 -d __ENGINE_DNS_IF_FORWARDED_V6__ -j RETURN
+
+-A DOCKER-USER -o __WAN_OIF__ -p tcp --dport 443 -m set --match-set s3coach_app_src6 src -m set --match-set s3coach_dst_https6 dst -j RETURN
+-A DOCKER-USER -o __WAN_OIF__ -p tcp --dport 587 -m set --match-set s3coach_app_src6 src -m set --match-set s3coach_dst_smtp6 dst -j RETURN
+-A DOCKER-USER -o __WAN_OIF__ -m set --match-set s3coach_app_src6 src -j DROP
+-A DOCKER-USER -o __WAN_OIF__ -m set --match-set s3coach_exempt_src6 src -j RETURN
+-A DOCKER-USER -o __WAN_OIF__ -j DROP
+-A DOCKER-USER -j RETURN
+
+COMMIT

@@ -1,0 +1,8 @@
+# NON-APPLIED — DESIGN ONLY
+# IPv6 sets for IPV6_MODE=mirror_deny_rules. Do not invent addresses in git.
+
+create s3coach_app_src6 hash:ip family inet6 hashsize 64 maxelem 256
+create s3coach_exempt_src6 hash:ip family inet6 hashsize 1024 maxelem 65536
+create s3coach_dst_internal6 hash:ip family inet6 hashsize 64 maxelem 64
+create s3coach_dst_https6 hash:net family inet6 hashsize 1024 maxelem 65536
+create s3coach_dst_smtp6 hash:net family inet6 hashsize 64 maxelem 1024

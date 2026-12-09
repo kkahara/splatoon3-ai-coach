@@ -1,0 +1,29 @@
+# NON-APPLIED — DESIGN ONLY
+#
+# IPv4 ipset definitions. Members from docker inspect / DNS / verified feeds only.
+# H1: app_src and exempt_src are mutually exclusive; unknown WAN SIP → DROP.
+# H2: membership changes only via fully built *_new sets + ipset swap (no live add/del).
+
+create s3coach_app_src4 hash:ip family inet hashsize 64 maxelem 256
+# App container IPv4s (all attached networks). Never empty-swap while ACL active.
+
+create s3coach_exempt_src4 hash:ip family inet hashsize 1024 maxelem 65536
+# All other container IPv4s that retain unrestricted WAN. NEVER include app IPs.
+# Populate from docker inspect of non-app containers on the host.
+
+create s3coach_dst_internal4 hash:ip family inet hashsize 64 maxelem 64
+# Verified peers only (Postgres). Not bridge CIDRs, not nginx/podcast.
+
+create s3coach_dst_https hash:net family inet hashsize 1024 maxelem 65536
+create s3coach_dst_smtp hash:net family inet hashsize 64 maxelem 1024
+
+# Staging (refresh creates, validates, swaps, then destroys leftover):
+# create s3coach_app_src4_new / s3coach_exempt_src4_new /
+#        s3coach_dst_internal4_new / s3coach_dst_https_new / s3coach_dst_smtp_new
+
+# --- IPv6 (only if IPV6_MODE=mirror_deny_rules) ---
+# create s3coach_app_src6 hash:ip family inet6 hashsize 64 maxelem 256
+# create s3coach_exempt_src6 hash:ip family inet6 hashsize 1024 maxelem 65536
+# create s3coach_dst_internal6 hash:ip family inet6 hashsize 64 maxelem 64
+# create s3coach_dst_https6 hash:net family inet6 hashsize 1024 maxelem 65536
+# create s3coach_dst_smtp6 hash:net family inet6 hashsize 64 maxelem 1024
