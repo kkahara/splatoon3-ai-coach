@@ -7,21 +7,61 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: coach
+          POSTGRES_PASSWORD: coach
+          POSTGRES_DB: coach
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coach -d coach"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PUBLIC_DATABASE_URL: postgresql://coach:coach@127.0.0.1:5432/coach
+      PUBLIC_LOAD_DOTENV: "0"
     steps:
       - uses: actions/checkout@v4
+        # Default shallow clone: F11 history/seal guards skip when the pinned
+        # ancestor is absent. Full-history F11 research validation is a
+        # separate maintainer lane, not the contributor fast path.
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: |
+            web/public/package-lock.json
+            web/vmv/package-lock.json
+
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
 
-      - name: Install dependencies
+      - name: Install Python dependencies
         run: pip install -e ".[dev,web]"
 
       - name: Ruff
         run: ruff check .
 
       - name: Pytest
-        run: pytest -q
+        run: |
+          # PUBLIC_DATABASE_URL is set from the job env so account/payment
+          # suites execute instead of skipping. Private development crops and
+          # shallow-history F11 guards skip cleanly when absent.
+          pytest -q --tb=line
+
+      - name: Public frontend unit tests
+        working-directory: web/public
+        run: npm ci && npm test -- --run
+
+      - name: VMV frontend unit tests
+        working-directory: web/vmv
+        run: npm ci && npm test -- --run

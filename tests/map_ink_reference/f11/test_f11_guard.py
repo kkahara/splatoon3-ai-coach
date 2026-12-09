@@ -30,6 +30,22 @@ def _repo() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
+def _has_f11_ancestor(repo: Path, commit: str) -> bool:
+    """False on shallow clones that never fetched the pinned F11 history."""
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "cat-file", "-e", f"{commit}^{{commit}}"],
+        capture_output=True,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+requires_f11_history = pytest.mark.skipif(
+    not _has_f11_ancestor(_repo(), C12_COMMIT),
+    reason="pinned F11 history is unavailable in this (shallow) checkout",
+)
+
+
 def _f11_porcelain(repo: Path) -> set[str]:
     proc = subprocess.run(
         ["git", "-C", str(repo), "status", "--porcelain", "--", *_F11_ROOTS],
@@ -40,6 +56,7 @@ def _f11_porcelain(repo: Path) -> set[str]:
     return {line[3:] for line in proc.stdout.splitlines() if line}
 
 
+@requires_f11_history
 def test_chain_entries_through_amendment_12() -> None:
     chain = f11_chain()
     assert chain[7][0] == "amendment11"
@@ -52,6 +69,7 @@ def test_chain_entries_through_amendment_12() -> None:
     verify_f11_chain(_repo())
 
 
+@requires_f11_history
 def test_pre_repair_chain_stops_on_the_current_preregistration() -> None:
     repo = _repo()
     source = file_at_commit(repo, C12_COMMIT, _CHAIN).decode("utf-8")
@@ -79,6 +97,7 @@ def test_repair_allowlist_is_inside_the_protected_set() -> None:
     assert set(REPAIR_ALLOWLIST) <= set(F11_PROTECTED_PATHS)
 
 
+@requires_f11_history
 def test_repair_diff_is_exactly_the_five_authorized_paths() -> None:
     repo = _repo()
     proc = subprocess.run(
@@ -90,6 +109,7 @@ def test_repair_diff_is_exactly_the_five_authorized_paths() -> None:
     assert {line for line in proc.stdout.splitlines() if line} == set(REPAIR_ALLOWLIST)
 
 
+@requires_f11_history
 def test_tooling_commit_path_set_is_unchanged() -> None:
     repo = _repo()
     tooling = tooling_commit(repo)
@@ -97,6 +117,7 @@ def test_tooling_commit_path_set_is_unchanged() -> None:
     assert set(changed_paths(repo, tooling)) == set(F11_PROTECTED_PATHS)
 
 
+@requires_f11_history
 def test_authorized_protected_history_is_accepted() -> None:
     tooling = frozenset(F11_PROTECTED_PATHS)
     repair = frozenset(REPAIR_ALLOWLIST)
@@ -120,6 +141,7 @@ def test_unauthorized_protected_history_is_rejected() -> None:
         require_f11_protected_history((repair,))
 
 
+@requires_f11_history
 def test_no_f11_command_runs_before_the_tooling_commit() -> None:
     repo = _repo()
     if tooling_commit(repo) is None:

@@ -406,19 +406,21 @@ Prefer saying **roster X marker** for player-count evidence. Do not call it a
 
 ## Vision language
 
-The **game language** (`en` / `ja`) is detected from the recording, once per
-analysis, by the bounded pre-scan probe in `vision/game_language.py`
-(contract: `src/splatoon3_ai_coach/vision/GAME_LANGUAGE.md`). It runs before
-the vision config hash, `analysis_id` and `build_detectors`, then sets
+The **game language** (`en` / `ja` / `fr` / `es`) is detected from the
+recording, once per analysis, by the bounded pre-scan probe in
+`vision/game_language.py` (contract:
+`src/splatoon3_ai_coach/vision/GAME_LANGUAGE.md`). It runs before the vision
+config hash, `analysis_id` and `build_detectors`, then sets
 `VisionConfig.language`, which alone selects text templates
 (`template_dir/<language>/`, helpers in `vision/language.py`).
 
-- Gate 1: intro battle-mode label matched in both language packs. Gate 2
- (only if Gate 1 fails): bottom-left D-pad signal label on in-match frames,
- bounded by `vision.game_language.max_fallback_*`. First accepted
+- Gate 1: intro battle-mode label matched across the supported language packs.
+ Gate 2 (only if Gate 1 fails): bottom-left D-pad signal label on in-match
+ frames, bounded by `vision.game_language.max_fallback_*`. First accepted
  observation wins; acceptance needs threshold **and** cross-language margin.
 - Unknown fails closed: `GameLanguageUndeterminedError`, `analyze` exit code
- 4, only `game_language.json` written. Never default to `en` or `ja`.
+ 4, only `game_language.json` written. Never default to `en`, `ja`, `fr`, or
+ `es`.
 - Detection is the **only** source of the game language. There is no
  supplied language: `analyze` has no `--language`, the public site and VMV
  have no language selector, and YAML `vision.language` is rejected by the
@@ -426,9 +428,9 @@ the vision config hash, `analysis_id` and `build_detectors`, then sets
  template lookups fail if it is still unset. Phase 1 artifacts carrying
  `supplied_language` / `supplied_agreement` still load; the fields are
  ignored.
-- Public-site telemetry `job_runs.game_language` is `en` / `ja` from the
- detected result only, set after a successful analyze; a detection failure is
- a failed run (`game_language_undetermined`) with no game language.
+- Public-site telemetry `job_runs.game_language` is `en` / `ja` / `fr` / `es`
+ from the detected result only, set after a successful analyze; a detection
+ failure is a failed run (`game_language_undetermined`) with no game language.
 - Detectors never infer language per frame. Game language is separate from
  the coaching/report language.
 

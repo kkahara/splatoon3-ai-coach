@@ -37,21 +37,27 @@ def confine_database_url(env: MutableMapping[str, str]) -> None:
     The connection guard only covers this process; child processes inherit
     ``env``. Server, credentials and query are kept for the test fixtures.
     """
-    url = env.get("PUBLIC_DATABASE_URL", "").strip()
+    _confine_one_database_url(env, "PUBLIC_DATABASE_URL")
+    _confine_one_database_url(env, "PUBLIC_MIGRATE_DATABASE_URL")
+
+
+def _confine_one_database_url(env: MutableMapping[str, str], key: str) -> None:
+    """Rewrite one URL env var onto a ``coach_test*`` database name."""
+    url = env.get(key, "").strip()
     if not url:
         return
     parts = urlsplit(url)
     if parts.scheme and parts.netloc:
         if not parts.path.lstrip("/").startswith(TEST_DATABASE_PREFIX):
             path = f"/{TEST_DATABASE_PREFIX}"
-            env["PUBLIC_DATABASE_URL"] = urlunsplit(
+            env[key] = urlunsplit(
                 (parts.scheme, parts.netloc, path, parts.query, "")
             )
         return
     from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
     if not str(conninfo_to_dict(url).get("dbname", "")).startswith(TEST_DATABASE_PREFIX):
-        env["PUBLIC_DATABASE_URL"] = make_conninfo(url, dbname=TEST_DATABASE_PREFIX)
+        env[key] = make_conninfo(url, dbname=TEST_DATABASE_PREFIX)
 
 
 def _guard_database_connections() -> None:

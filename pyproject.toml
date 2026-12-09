@@ -3,6 +3,9 @@ name = "splatoon3-ai-coach"
 version = "0.2.0"
 description = "Analyze Splatoon 3 gameplay video and provide evidence-based coaching."
 readme = "README.md"
+# SPDX will be set when maintainers publish an open license (see LICENSE).
+# Until then the project is all-rights-reserved.
+license = { text = "LicenseRef-AllRightsReserved-Pending" }
 requires-python = ">=3.11"
 dependencies = [
     "av>=14.0",

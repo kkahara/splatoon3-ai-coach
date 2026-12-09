@@ -17,13 +17,25 @@ When the retention pass does run, it deletes the video object and the analysis d
 - Telemetry run rows, events, and coaching-count snapshots. Expiry only unlinks the user id.
 - The account row: name, email, password hash, signup IP hash, role, last login, last seen, and notice preference.
 
-## Unpaid submissions take a different path
+## Unpaid ordinary uploads (S7 closed)
 
-`PUBLIC_PAYMENT_HOLD_SECONDS` defaults to 24 hours. That pass deletes the video and marks the submission `expired`, but it leaves the email, display name, user id, and coaching-history row in place. The later retention pass then skips the row because its status is already `expired`.
+`PUBLIC_PAYMENT_HOLD_SECONDS` defaults to 24 hours. That pass deletes the video,
+marks the submission `expired`, and runs the **same** identity scrub as ordinary
+retention (`_clear_expired_identity`: email, display name, user id,
+`original_filename`, sealed notice, coaching-history pointer, telemetry
+`user_id` unlink). Already-expired rows that still hold identity are
+backfilled on later `maintain` ticks. Audit closeout:
+`docs/audits/2026-12-07_BAND0_INDEPENDENT_REVIEW.md` (S7).
+
+This does **not** delete the leftovers listed above (feedback text, guest-notice
+rows, telemetry run bodies, account rows). Those remain a separate policy
+decision.
 
 ## Decision needed
 
-Decide which of those leftovers should be deleted, and whether unpaid expiry should use the same cleanup as the retention pass. Wording for a future Privacy page has to follow that decision.
+Decide which of those leftovers should be deleted. Wording for a future Privacy
+page has to follow that decision. Unpaid vs ordinary **identity** scrub parity
+for ordinary video uploads is no longer an open implementation gap.
 
 ## Review-code acquisition retention (P1-A)
 

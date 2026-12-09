@@ -1,0 +1,17 @@
+Copyright (c) 2025–2026 the splatoon3-ai-coach contributors.
+
+All rights reserved.
+
+No open-source license has been published for this repository yet. Until
+maintainers add an SPDX license to this file and to `pyproject.toml`, you may
+not copy, modify, redistribute, or relicense the code except as separately
+agreed in writing with the maintainers, or as allowed by applicable law
+(including fair use / equivalent limitations).
+
+Game imagery, HUD templates, calibration crops, and any Nintendo-related assets
+in this repository remain subject to their owners’ rights. They are provided
+only for local analysis of recordings you already own; they are not licensed
+for redistribution as standalone art or datasets.
+
+See SECURITY.md for private vulnerability reporting and CONTRIBUTING.md for
+how to propose changes once contribution terms are clear.

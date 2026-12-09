@@ -17,15 +17,28 @@ Demo site: [https://s3-coach.com](https://s3-coach.com)
 New here? Read [CONTRIBUTING.md](CONTRIBUTING.md) and
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+License and reuse: see [LICENSE](LICENSE) (all rights reserved until maintainers
+publish an open license). Private security reports: [SECURITY.md](SECURITY.md).
+Game imagery / calibration templates are not a redistributable art pack.
+
 ## Setup
 
 Requires Python 3.11+ (CI uses 3.12). Install `ffmpeg` on your PATH; CI and the
 Docker image both do.
 
+**Editable checkout (recommended for contributors):** the analysis CLI expects
+repository-level `configs/` and calibration assets via
+`default_config_path()`. Use an editable install from a full clone:
+
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e ".[dev]"
 ```
+
+A plain wheel install of the package does **not** ship those repo-root assets;
+use the editable checkout for `s3-coach analyze` / detector work. Public-site
+and account tests also need the `web` extra (and often a disposable Postgres):
+`.venv/bin/pip install -e ".[dev,web]"`.
 
 Optional extras:
 

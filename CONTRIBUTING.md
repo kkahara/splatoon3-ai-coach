@@ -15,9 +15,30 @@ python3 -m venv .venv
 .venv/bin/pytest -q          # should pass with some tests skipped
 ```
 
+For public-site / FastAPI / Postgres suites, also install the web extra and set
+`PUBLIC_DATABASE_URL` to a disposable database (see C1 notes in
+`docs/audits/` when present):
+
+```bash
+.venv/bin/pip install -e ".[dev,web]"
+```
+
 Tests that need private recordings or local analysis output are skipped
 automatically when that data is absent, so a fresh clone is expected to show
 skips, not failures.
+
+Read [LICENSE](LICENSE) and [SECURITY.md](SECURITY.md) before redistributing
+anything or filing a vulnerability report.
+
+## Good first tasks
+
+| Starter | Why it is bounded |
+|---------|-------------------|
+| Add a tiny synthetic-frame detector unit test under `tests/` (NumPy/OpenCV drawing, no private footage) | Exercises vision without secrets |
+| Add a frontend contract/fixture check in `web/public` for one API shape the UI already renders | Keeps UI/API paired; run `npm test` in that folder |
+| Extend an existing detector test with one more synthetic edge case (missing cue stays unavailable) | Touches evidence rules without scenario freezes |
+
+Ask maintainers before large refactors (`C2` service split, fusion rewrites).
 
 To try the pipeline you need your own Splatoon 3 recording (a capture-card or
 Switch clip). Output goes under `analysis/`, which is gitignored:
