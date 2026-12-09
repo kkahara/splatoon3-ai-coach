@@ -1,9 +1,9 @@
 # Queue B — Open items backlog (deferred; not Order 4 blockers)
 
 Date: 2026-12-08  
-Stopping point: Order 3 **complete** on git tip `995ad01…` (+ Order 4 prep docs).  
-Order 4 authorization **unsigned**. No build / activate / production change
-authorized.
+Stopping point: Order 3 **complete**; Order 4 prep + backlog on `origin/main`
+tip `e9023b7…`. Order 4 authorization **unsigned**. No build / activate /
+production change authorized.
 
 This list is for **later**. It does not reopen Queue A Accepted CLOSED findings.
 
@@ -16,7 +16,7 @@ This list is for **later**. It does not reopen Queue A Accepted CLOSED findings.
 | B-O4 | Sign Order 4: **build-only** or **build+activate+verify** | Next authorization decision |
 | B-O4E | Execute per signed scope; fill [ORDER4_EXECUTION_LOG](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md) (immutable T0 / digests) | After O4 sign |
 | B-O5 | Sign and execute Order 5 production GO | After Verified Deployed |
-| B-PUB | Push/publish `main` to `origin` if not yet (see publish checklist below) | Anytime; separate from O4 activate |
+| B-PUB | Push/publish `main` to `origin` | **Done** 2026-12-08 (`f0a8e72..e9023b7`) |
 
 ---
 
