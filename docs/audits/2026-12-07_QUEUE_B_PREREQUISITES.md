@@ -163,6 +163,7 @@ Suggested owner slots:
 
 ## Verdict
 
-**Queue B incomplete → release NO-GO.**  
-Next execution step: **Order 2** remaining residuals (egress ACL, DB
-least-privilege, container UID/ceilings; edge JSON Partial), then Orders 3–5.
+**Queue B incomplete → release NO-GO** (Orders 4–5 still Open).  
+Next: Order 4 deployment-readiness review  
+(`2026-12-08_QUEUE_B_ORDER4_DEPLOYMENT_READINESS.md`), then signed Order 4
+auth before any ship-image build/activate. Order 5 remains separate.

@@ -14,7 +14,7 @@ Orders 4–5: **not** authorized. No image activate / prod changes under this au
 |--------|-------|-----------|---------|
 | A | `206488a` | `206488ac7d86920b3856cb0250f76470e97e9a45` | public-site: ship Accepted security remediations and dual-URL DB roles |
 | B | `1bbfe95` | `1bbfe958c227d65b1b4bfed82a8fa92a59b33d9b` | chore: add C1 contributor CI lane and C4 license docs |
-| C | *(this commit)* | *(filled after Commit C)* | docs: record Queue B Order 2–3 audit and ship evidence |
+| C | `995ad01` | `995ad01e107f4b364a01f803883a9c9b8b4d3fa9` | docs: record Queue B Order 2–3 audit evidence and ship authorization |
 
 ---
 
@@ -33,4 +33,10 @@ Orders 4–5: **not** authorized. No image activate / prod changes under this au
 | R2 WT | Yes CLOSED | **No** (deferred) | **No** |
 | Audit docs | — | **Yes** (C) | n/a |
 
-Next: Order 4 authorization request only after review of this log.
+**Order 3 complete.** Next: complete the Order 4 pre-sign confirmation gate  
+([ORDER4_DEPLOYMENT_READINESS.md](2026-12-08_QUEUE_B_ORDER4_DEPLOYMENT_READINESS.md)),  
+keep Built/Activated/Verified separate in  
+[ORDER4_EXECUTION_LOG.md](2026-12-08_QUEUE_B_ORDER4_EXECUTION_LOG.md),  
+then consider signing [ORDER4_AUTHORIZATION.md](2026-12-08_QUEUE_B_ORDER4_AUTHORIZATION.md).  
+A successful build is not permission to activate. Orders 4–5 remain separate.
+Do not treat `dual-url-latest` as the final release image.

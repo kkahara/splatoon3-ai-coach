@@ -19,7 +19,11 @@ sign-offs.
    set; Applied ops changes may use a narrower signed ops auth (as with
    egress prod apply / DB steps 1–7).  
 4. Cursor U1 OPEN means Applied egress must **not** be described as “LLM
-   egress locked.”
+   egress locked.”  
+5. **Order 4 phases (do not collapse):** **Built ≠ Activated ≠ Verified.**
+   A successful image build is **not** permission to activate. Deployed for
+   the Accepted ship set requires Verified (see
+   `QUEUE_B_ORDER4_EXECUTION_LOG.md`). Order 5 remains a separate GO.
 
 ## Current Order 2 snapshot
 
