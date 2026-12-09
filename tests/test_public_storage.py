@@ -509,6 +509,22 @@ def test_production_problem_requires_r2_prod_bucket_and_report_flags(
         PublicSettings(**{**base, "report_publish": False}).production_problem()
         == "PUBLIC_REPORT_PUBLISH must be 1 when PUBLIC_DEV_MODE is off"
     )
+    assert (
+        PublicSettings(
+            **{**base, "database_url": "postgresql://coach:coach@127.0.0.1:5432/coach"}
+        ).production_problem()
+        == "PUBLIC_DATABASE_URL must not use the local default password "
+        "when PUBLIC_DEV_MODE is off"
+    )
+    assert (
+        PublicSettings(
+            **{
+                **base,
+                "database_url": "postgresql://coach:s3cret@127.0.0.1:5432/coach",
+            }
+        ).production_problem()
+        is None
+    )
     assert PublicSettings(**{**base, "dev_mode": True}).production_problem() is None
 
 

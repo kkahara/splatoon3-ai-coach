@@ -328,6 +328,12 @@ def test_owner_share_link_opens_without_logging_in(
     opened = guest.get(f"/api/submissions/{token}")
     assert opened.status_code == 200
     assert opened.json()["status"] == "received"
+    # Share tokens are read-only and must not authorize guest writes.
+    denied = guest.post(
+        f"/api/submissions/{token}/feedback",
+        json={"body": "Nice review."},
+    )
+    assert denied.status_code == 404
 
 
 def test_history_is_private_to_the_owner(tmp_path: Path, accounts: AccountStore) -> None:

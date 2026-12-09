@@ -11,6 +11,7 @@ import psycopg
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError
 from loguru import logger
+from psycopg.errors import UniqueViolation
 from psycopg.rows import dict_row
 
 from public_site.errors import (
@@ -168,28 +169,52 @@ class AccountStore:
         checked_email = account_email(email)
         checked_password = account_password(password)
         with self._conn() as conn:
-            existing = _user_by_email(conn, checked_email)
-            if existing is not None and existing["verified_at"] is not None:
-                raise RequestRejected(400, EMAIL_TAKEN)
-            if existing is None and ip_hash and max_per_ip is not None:
-                _check_signup_limit(conn, ip_hash, max_per_ip)
-            user_id = _save_unverified(
-                conn, existing, checked_email, checked_name, checked_password, now, ip_hash
-            )
-            return _issue(conn, user_id, "verify", now + timedelta(hours=_VERIFY_HOURS))
+            try:
+                return self._register_unverified(
+                    conn,
+                    checked_email,
+                    checked_name,
+                    checked_password,
+                    now,
+                    ip_hash,
+                    max_per_ip,
+                )
+            except UniqueViolation:
+                raise RequestRejected(400, EMAIL_TAKEN) from None
+
+    def _register_unverified(
+        self,
+        conn,
+        email: str,
+        name: str,
+        password: str,
+        now: datetime,
+        ip_hash: str | None,
+        max_per_ip: int | None,
+    ) -> str:
+        """Insert or refresh one unverified account and issue its verify token."""
+        existing = _user_by_email(conn, email)
+        if existing is not None and existing["verified_at"] is not None:
+            raise RequestRejected(400, EMAIL_TAKEN)
+        if existing is None and ip_hash and max_per_ip is not None:
+            _check_signup_limit(conn, ip_hash, max_per_ip)
+        user_id = _save_unverified(conn, existing, email, name, password, now, ip_hash)
+        return _issue(conn, user_id, "verify", now + timedelta(hours=_VERIFY_HOURS))
 
     def verify(self, token: str, now: datetime) -> tuple[Account, str]:
         """Consume a verify link, mark the account verified, and open a session."""
         with self._conn() as conn:
             row = _consume_token(conn, token, "verify", now)
             user_id = str(row["user_id"])
-            conn.execute(
+            updated = conn.execute(
                 """
                 UPDATE users SET verified_at = %s, last_login_at = %s, last_seen_at = %s
                 WHERE id = %s AND verified_at IS NULL
                 """,
                 (now, now, now, user_id),
             )
+            if updated.rowcount != 1:
+                raise RequestRejected(400, BAD_LINK)
             user = _require_user(conn, user_id)
             return _account(user), _open_session(conn, user_id, now)
 
@@ -229,10 +254,15 @@ class AccountStore:
         with self._conn() as conn:
             row = _consume_token(conn, token, "reset", now)
             user_id = str(row["user_id"])
-            conn.execute(
-                "UPDATE users SET password_hash = %s WHERE id = %s",
+            updated = conn.execute(
+                """
+                UPDATE users SET password_hash = %s
+                WHERE id = %s AND verified_at IS NOT NULL
+                """,
                 (hash_password(checked), user_id),
             )
+            if updated.rowcount != 1:
+                raise RequestRejected(400, BAD_LINK)
             conn.execute("DELETE FROM sessions WHERE user_id = %s", (user_id,))
             conn.execute(
                 """
@@ -242,8 +272,6 @@ class AccountStore:
                 (user_id,),
             )
             user = _require_user(conn, user_id)
-            if user["verified_at"] is None:
-                raise RequestRejected(400, BAD_LINK)
             return _account(user), _open_session(conn, user_id, now)
 
     def user_from_session(self, token: str, now: datetime) -> Account | None:
@@ -468,10 +496,15 @@ def _save_unverified(
         )
         return user_id
     user_id = str(existing["id"])
-    conn.execute(
-        "UPDATE users SET name = %s, password_hash = %s WHERE id = %s",
+    updated = conn.execute(
+        """
+        UPDATE users SET name = %s, password_hash = %s
+        WHERE id = %s AND verified_at IS NULL
+        """,
         (name, hashed, user_id),
     )
+    if updated.rowcount != 1:
+        raise RequestRejected(400, EMAIL_TAKEN)
     conn.execute(
         "DELETE FROM email_tokens WHERE user_id = %s AND purpose = 'verify'",
         (user_id,),
@@ -492,20 +525,19 @@ def _issue(conn, user_id: str, purpose: str, expires: datetime) -> str:
 
 
 def _consume_token(conn, token: str, purpose: str, now: datetime) -> dict:
+    """Mark one live token used. A second caller updates no row."""
     row = conn.execute(
         """
-        SELECT id, user_id, expires_at, used_at
-        FROM email_tokens
+        UPDATE email_tokens
+        SET used_at = %s
         WHERE token_hash = %s AND purpose = %s
+          AND used_at IS NULL AND expires_at > %s
+        RETURNING id, user_id, expires_at, used_at
         """,
-        (hash_token(token), purpose),
+        (now, hash_token(token), purpose, now),
     ).fetchone()
-    if row is None or row["used_at"] is not None or row["expires_at"] <= now:
+    if row is None:
         raise RequestRejected(400, BAD_LINK)
-    conn.execute(
-        "UPDATE email_tokens SET used_at = %s WHERE id = %s",
-        (now, row["id"]),
-    )
     return row
 
 

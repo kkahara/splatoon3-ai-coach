@@ -134,7 +134,7 @@ def _register_operator(app, recordings, required_admin):
     @app.get("/api/admin/recordings")
     def queue(request: Request) -> dict:
         required_admin(request)
-        recordings.database.reconcile()
+        recordings.reconcile_capacity()
         return {
             "jobs": recordings.queue_jobs(),
             "unpaid": recordings.database.list_unpaid(),

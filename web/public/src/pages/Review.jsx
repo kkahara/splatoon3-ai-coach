@@ -12,6 +12,7 @@ import {
   reconcileOwnedPayment,
   reconcilePayment,
   sendFeedback,
+  shareGuestReview,
   shareOwnedReview,
 } from "../api.js";
 import { useLocale, useT } from "../i18n/LocaleContext.jsx";
@@ -159,14 +160,22 @@ export function ReviewPage() {
     }
   }
 
-  function copyLink() {
-    const link = window.location.href;
-    if (copyWithSelection(link)) {
-      setCopied(true);
-      return;
-    }
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(link).then(() => setCopied(true)).catch(() => {});
+  async function copyLink() {
+    try {
+      const path = owned
+        ? await shareOwnedReview(id)
+        : await shareGuestReview(token);
+      const link = `${window.location.origin}${path}`;
+      if (copyWithSelection(link)) {
+        setCopied(true);
+        return;
+      }
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(link);
+        setCopied(true);
+      }
+    } catch (exc) {
+      setError(exc.message);
     }
   }
 
@@ -263,6 +272,7 @@ export function ReviewPage() {
           matchSeconds={view.match_seconds}
           owned={owned}
           id={id}
+          token={token}
         />
       ) : null}
       <SupportReference reference={view?.public_reference} />
@@ -279,7 +289,7 @@ export function ReviewPage() {
   );
 }
 
-function ShareReview({ moments, frameBase, matchSeconds, owned, id }) {
+function ShareReview({ moments, frameBase, matchSeconds, owned, id, token }) {
   const t = useT();
   const shareTitle = t("share.card_title");
   const panel = useRef(null);
@@ -301,10 +311,10 @@ function ShareReview({ moments, frameBase, matchSeconds, owned, id }) {
     setCopied(false);
     setError("");
     try {
-      const next = owned
-        ? `${window.location.origin}${await shareOwnedReview(id)}`
-        : window.location.href;
-      setUrl(next);
+      const path = owned
+        ? await shareOwnedReview(id)
+        : await shareGuestReview(token);
+      setUrl(`${window.location.origin}${path}`);
       setOpen(true);
     } catch (exc) {
       setError(exc.message);

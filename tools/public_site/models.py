@@ -92,6 +92,8 @@ class VideoInput(BaseModel):
     height: int | None = None
     upload_state: UploadState = "pending"
     sha256: str | None = None
+    # Create-only PUT id. When set, the stored object must carry the same id.
+    upload_attempt: str | None = None
     # When the outstanding browser PUT URL expires (UTC). Used for source
     # cleanup settle; never a publication readiness gate.
     upload_expires_at: str | None = None

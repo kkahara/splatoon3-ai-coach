@@ -313,7 +313,11 @@ def test_presigned_upload_cannot_be_retargeted(tmp_path: Path) -> None:
     )
     assert query.status_code == 200
     root = client.app.state.settings.root
-    stored = [path for path in (root / "objects").rglob("*") if path.is_file()]
+    stored = [
+        path
+        for path in (root / "objects").rglob("*")
+        if path.is_file() and not path.name.startswith(".")
+    ]
     assert len(stored) == 1
     assert stored[0].name == "source.mp4"
     assert "evil" not in str(stored[0])

@@ -6,12 +6,12 @@ customer address or token.
 
 from __future__ import annotations
 
-import smtplib
 import uuid
 from email.message import EmailMessage
 
 from loguru import logger
 
+from public_site.mail import send_smtp
 from public_site.settings import PublicSettings
 
 SUBJECT = "New review-code submission – Video upload required"
@@ -78,10 +78,4 @@ class AdminAlertSender:
         message["From"] = self.settings.smtp_from or self.settings.smtp_user
         message["To"] = recipients
         message.set_content(body)
-        with smtplib.SMTP(
-            self.settings.smtp_host, self.settings.smtp_port, timeout=30
-        ) as smtp:
-            smtp.starttls()
-            if self.settings.smtp_user:
-                smtp.login(self.settings.smtp_user, self.settings.smtp_password)
-            smtp.send_message(message)
+        send_smtp(self.settings, message)

@@ -19,7 +19,7 @@ from public_site.payments import PaymentStore
 from public_site.recording_models import ReviewCodeDraft, normalize_code
 from public_site.recording_store import report_expires_at
 from public_site.settings import PublicSettings
-from public_site.tokens import hash_token
+from public_site.tokens import hash_token, new_token
 from test_public_payments import FakeCheckout, _event, _webhook
 
 from splatoon3_ai_coach.config.paths import default_config_path
@@ -444,9 +444,74 @@ def test_repeated_resend_after_verification_succeeds_without_another_email(site)
     assert len(list((site.app.state.settings.root / "outbox").glob("confirm.*.txt"))) == 1
 
 
+def test_share_token_cannot_mutate_review_code_contact(site) -> None:
+    """S8-B: share tokens stay read-only on mounted review-code contact routes."""
+    paths = site.app.openapi()["paths"]
+    assert "/api/submissions/{token}/verify-contact" in paths
+    assert "/api/submissions/{token}/contact-email" in paths
+
+    created = _create(site)
+    primary = created["token"]
+    submission_id = created["submission_id"]
+    share = new_token()
+    site.app.state.store.remember_share_token(submission_id, hash_token(share))
+    guest = TestClient(site.app)
+
+    opened = guest.get(f"/api/submissions/{share}")
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["status"] == "received"
+
+    denied_resend = guest.post(f"/api/submissions/{share}/verify-contact")
+    assert denied_resend.status_code == 404, denied_resend.text
+    denied_change = guest.post(
+        f"/api/submissions/{share}/contact-email",
+        json={"email": "new-player@example.com"},
+    )
+    assert denied_change.status_code == 404, denied_change.text
+    assert guest.post("/api/submissions/missing/verify-contact").status_code == 404
+    assert (
+        guest.post(
+            "/api/submissions/missing/contact-email",
+            json={"email": "new-player@example.com"},
+        ).status_code
+        == 404
+    )
+
+    # Feedback/upload/checkout/reconcile stay share-blocked for the same alias.
+    assert (
+        guest.post(
+            f"/api/submissions/{share}/feedback",
+            json={"body": "Nice review."},
+        ).status_code
+        == 404
+    )
+    assert guest.post(f"/api/submissions/{share}/uploaded").status_code == 404
+    assert guest.post(f"/api/submissions/{share}/checkout").status_code == 404
+    assert guest.post(f"/api/submissions/{share}/reconcile-payment").status_code == 404
+
+    # Primary write token still resends and changes contact while unverified.
+    changed = site.post(
+        f"/api/submissions/{primary}/contact-email",
+        json={"email": "corrected@example.com"},
+    )
+    assert changed.status_code == 200, changed.text
+    row = site.app.state.service.recordings.database.get(submission_id)
+    assert row["requested_email"] == "corrected@example.com"
+    _age_challenges(site, submission_id)
+    allowed = site.post(f"/api/submissions/{primary}/verify-contact")
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["confirm_mail_outcome"] in {"sent", "cooldown"}
+
+
 def test_crash_after_payment_before_queue_and_missing_json_recovers(
     site, monkeypatch
 ) -> None:
+    """Paid webhook must keep payment even when queue raises; maintain recovers.
+
+    Contract (``record_paid_session`` / ``_queue_after_paid``): queue failures
+    after a successful paid transition are logged and left for reconcile or
+    maintain; payment is never rolled back and the webhook does not re-raise.
+    """
     created = _create(site)
     _verify_guest(site)
     session = _checkout(site, created)
@@ -455,8 +520,9 @@ def test_crash_after_payment_before_queue_and_missing_json_recovers(
     monkeypatch.setattr(
         svc, "attempt_queue", lambda *args: (_ for _ in ()).throw(RuntimeError("crash"))
     )
-    with pytest.raises(RuntimeError, match="crash"):
-        _webhook(site, _event(session))
+    paid = _webhook(site, _event(session))
+    assert paid.status_code == 200, paid.text
+    assert paid.json()["result"] == "paid"
     assert svc.payments.get(created["submission_id"]).payment_state == "paid"
     assert (
         svc.recordings.database.get(created["submission_id"])["state"]
@@ -847,6 +913,44 @@ def test_late_verified_payment_recovers_even_after_unpaid_expiry_sweep(site) -> 
     assert _view(site, created)["status"] == "received"
     assert _view(site, created)["acquisition"]["state"] == "awaiting_recording"
     assert len(svc.recordings.database.list_jobs()) == 1
+
+
+def test_expired_reactivation_respects_max_queued_capacity(site) -> None:
+    """Late-pay reopen shares the create capacity guard and open_count cap."""
+    svc = site.app.state.service
+    svc.settings = replace(svc.settings, max_queued=1)
+    blocked = _create(site)
+    _verify_guest(site)
+    session = _checkout(site, blocked)
+    with svc.recordings.database._conn() as conn:
+        conn.execute(
+            "UPDATE submission_gates SET expires_at=now()-interval '1 day' "
+            "WHERE submission_id=%s",
+            (blocked["submission_id"],),
+        )
+    svc.maintain(datetime.now(UTC))
+    assert _view(site, blocked)["acquisition"]["state"] == "expired"
+    assert svc.recordings.database.open_count() == 0
+
+    _login(site)
+    filler = _create(site, review_code="WXYZ-9999-ABCD-1111")
+    filler_session = _checkout(site, filler)
+    assert _webhook(site, _event(filler_session)).status_code == 200
+    assert _view(site, filler)["acquisition"]["state"] == "awaiting_recording"
+    assert svc.recordings.database.open_count() == 1
+    assert _webhook(site, _event(session)).status_code == 200
+    assert _view(site, blocked)["acquisition"]["state"] == "expired"
+    assert svc.recordings.database.open_count() == 1
+
+    with svc.recordings.database._conn() as conn:
+        conn.execute(
+            "UPDATE review_code_acquisitions SET state='closed' WHERE submission_id=%s",
+            (filler["submission_id"],),
+        )
+    assert svc.recordings.database.open_count() == 0
+    svc.recordings.reconcile_capacity()
+    assert _view(site, blocked)["acquisition"]["state"] == "awaiting_recording"
+    assert svc.recordings.database.open_count() == 1
 
 
 def test_review_backlog_does_not_consume_existing_video_capacity(site) -> None:

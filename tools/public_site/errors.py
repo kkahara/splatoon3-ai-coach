@@ -3,6 +3,7 @@
 CAPACITY = "We're currently at capacity. Please try again later."
 RATE_LIMIT = "Too many submissions from this network. Try again later."
 ACCOUNT_RATE_LIMIT = "Your account has reached its hourly upload limit. Try again later."
+AUTH_RATE_LIMIT = "Too many account attempts. Try again later."
 SIGNUP_LIMIT = "Too many accounts have been created from this network."
 VERIFY = "Submission could not be verified."
 INTERRUPTED = "The analysis was interrupted. Submit the video again."
@@ -22,6 +23,10 @@ ANALYSIS_FAILED = "Analysis failed."
 GAME_LANGUAGE_UNDETERMINED = "Game language could not be determined from the recording."
 COACHING_FAILED = "Coaching preparation failed."
 EXPIRED = "This review has expired."
+SHARE_EXPIRED = (
+    "This shared review link has expired. The review is no longer available "
+    "through this sharing link."
+)
 BAD_EMAIL = "Enter an email address to receive a notice."
 BAD_FILE = "Choose an MP4 or MOV video."
 BAD_SIZE = "That video is too large."

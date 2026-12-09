@@ -38,7 +38,8 @@ LABEL org.opencontainers.image.revision=$GIT_SHA
 
 ENV PUBLIC_HOST=0.0.0.0 \
     PUBLIC_PORT=8770 \
-    PUBLIC_ROOT=/data/public
+    PUBLIC_ROOT=/data/public \
+    HOME=/data/public
 
 EXPOSE 8770
 

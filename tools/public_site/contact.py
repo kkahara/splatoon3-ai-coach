@@ -30,6 +30,7 @@ from public_site.errors import (
     RequestRejected,
 )
 from public_site.limits import RateLimiter
+from public_site.mail import send_smtp
 from public_site.settings import PublicSettings
 from public_site.store import PublicStore
 from public_site.tokens import hash_ip
@@ -188,11 +189,7 @@ def _smtp(settings: PublicSettings, fields: ContactFields, subject: str, body: s
     message["Reply-To"] = fields.email
     message.set_content(body)
     try:
-        with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
-            smtp.starttls()
-            if settings.smtp_user:
-                smtp.login(settings.smtp_user, settings.smtp_password)
-            smtp.send_message(message)
+        send_smtp(settings, message)
     except (smtplib.SMTPException, OSError):
         logger.warning("contact delivery failed")
         raise RequestRejected(502, CONTACT_MAIL_FAILED) from None

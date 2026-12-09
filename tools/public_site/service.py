@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import secrets
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -24,6 +25,7 @@ from public_site.errors import (
     BAD_SIZE,
     CAPACITY,
     EXPIRED,
+    SHARE_EXPIRED,
     GAME_LANGUAGE_UNDETERMINED,
     MAIL_FAILED,
     PAYMENT_NOT_REQUIRED,
@@ -65,7 +67,7 @@ from public_site.recording_models import ReviewCodeCreated
 from public_site.recording_store import report_expires_at
 from public_site.results import load_result
 from public_site.settings import PublicSettings
-from public_site.storage import LocalStorage, R2Storage
+from public_site.storage import LocalStorage, R2Storage, file_sha256
 from public_site.store import PublicStore, add_days, copy_lifecycle, parse_utc, utc_now
 from public_site.stripe_checkout import (
     CheckoutEvent,
@@ -207,24 +209,27 @@ class SubmissionService:
         privileged = self._privileged(user_id)
         if not privileged:
             self._check_limits(ip, user_id, moment)
-        if self.store.unfinished_count() >= self.settings.max_queued:
-            raise RequestRejected(429, CAPACITY)
         cap = None if privileged else self.settings.max_video_bytes
         suffix, mime = _declared_file(filename, content_type, size_bytes, cap)
         notice_email = email if user_id else _notice_email(email, notify)
         name = _display_name(display_name)
-        created, submission = self._persist(
-            suffix=suffix,
-            mime=mime,
-            size_bytes=size_bytes,
-            original_filename=Path(filename).name,
-            email=notice_email,
-            notify=notify,
-            display_name=name,
-            now=moment,
-            user_id=user_id,
-            retention_days=retention_days,
-        )
+        # Capacity check and the received-row write share one lock so concurrent
+        # creates cannot each pass a slot that only one of them may fill.
+        with self.store.capacity_guard():
+            if self.store.unfinished_count() >= self.settings.max_queued:
+                raise RequestRejected(429, CAPACITY)
+            created, submission = self._persist(
+                suffix=suffix,
+                mime=mime,
+                size_bytes=size_bytes,
+                original_filename=Path(filename).name,
+                email=notice_email,
+                notify=notify,
+                display_name=name,
+                now=moment,
+                user_id=user_id,
+                retention_days=retention_days,
+            )
         created = self._open_payment(created, submission, quote, moment, voucher_id)
         if self.telemetry is not None:
             best_effort(
@@ -288,7 +293,7 @@ class SubmissionService:
 
     def confirm(self, token: str) -> PublicSubmissionResponse:
         """Record the upload, then queue when payment is already satisfied."""
-        submission = self._require(token)
+        submission = self._require(token, allow_share=False)
         if submission.input_type == "review_code":
             raise RequestRejected(409, "Operator recording verification is required.")
         if submission.status != "received":
@@ -560,6 +565,8 @@ class SubmissionService:
         self._abandon(now)
         self._release_unpaid(now)
         if self.recordings is not None:
+            # Occupancy-neutral pending activation and unpaid expiry only; expired
+            # late-pay reactivation runs under capacity_guard via reconcile().
             self.recordings.database.reconcile()
             self.recordings.database.purge_expired_unpaid(now)
             self.recordings.reconcile()
@@ -639,7 +646,11 @@ class SubmissionService:
             size_bytes=size_bytes,
             content_type=mime,
         )
-        upload = self.storage.presign_put(video.object_key, mime, size_bytes)
+        attempt = secrets.token_urlsafe(24)
+        upload = self.storage.presign_put(
+            video.object_key, mime, size_bytes, attempt=attempt
+        )
+        video.upload_attempt = attempt
         video.upload_expires_at = upload.expires_at
         self.store.save_submission(submission)
         self.store.save_video(video)
@@ -684,16 +695,9 @@ class SubmissionService:
                 self.telemetry.validation_started,
                 submission.id,
             )
-        dest = self._probe_dest(submission.id, video.object_key)
-        path, temporary = self.storage.local_file(video.object_key, dest)
-        try:
-            facts = self.probe(path)
-        except ProbeRejected as exc:
-            self._fail(submission, video, exc.detail)
-            return self.project(submission)
-        finally:
-            if temporary and path.is_file():
-                path.unlink()
+        facts = self._examined(submission, video)
+        if facts is None:
+            return self.project(self.store.get(submission.id) or submission)
         self._queue(submission, video, facts, token)
         return self.project(submission)
 
@@ -1137,6 +1141,8 @@ class SubmissionService:
             raise RequestRejected(400, UPLOAD_MISMATCH)
         if stat.size_bytes != video.size_bytes:
             raise RequestRejected(400, UPLOAD_MISMATCH)
+        if video.upload_attempt and stat.attempt != video.upload_attempt:
+            raise RequestRejected(400, UPLOAD_MISMATCH)
         if not self._within_size_cap(stat.size_bytes, user_id):
             self.storage.delete(video.object_key)
             raise RequestRejected(400, PROBE_SIZE)
@@ -1186,15 +1192,66 @@ class SubmissionService:
         if _media_count(analysis) > before:
             self._report_hook("media_added", submission.id)
 
-    def _require(self, token: str) -> Submission:
-        found = self.store.get_by_hash(hash_token(token))
-        if found is None and self.recordings is not None:
-            found = self.recordings.publish(
-                self.recordings.database.by_token(hash_token(token))
+    def mint_share_link(self, submission: Submission) -> dict[str, str]:
+        """Mint a read-only share path for one submission.
+
+        Never returns or reuses the primary write token. Expired submissions
+        cannot mint new share links.
+        """
+        if self._submission_expired(submission):
+            raise RequestRejected(410, SHARE_EXPIRED, reason="share_expired")
+        token = new_token()
+        self.store.remember_share_token(submission.id, hash_token(token))
+        return {"review_path": f"/review/{token}"}
+
+    def mint_share_for_token(self, token: str) -> dict[str, str]:
+        """Mint a read-only share link; requires the primary write token."""
+        return self.mint_share_link(self._require(token, allow_share=False))
+
+    def _require(self, token: str, *, allow_share: bool = True) -> Submission:
+        """Resolve a review token.
+
+        Read paths may accept share aliases (``allow_share=True``). Write paths
+        must pass ``allow_share=False``: a ``by_token`` hit is not enough — the
+        presented token hash must equal ``Submission.access_token_hash``. That
+        closes pre-S8 orphan share aliases that still live under ``by_token``.
+
+        Share and legacy-orphan aliases stop resolving once the submission is
+        expired (F6); the primary write token may still project an expired view.
+        """
+        token_hash = hash_token(token)
+        via: Literal["primary", "share", "orphan"] | None = None
+        found = self.store.get_by_hash(token_hash)
+        if found is not None:
+            via = (
+                "primary"
+                if token_hash == found.access_token_hash
+                else "orphan"
             )
+        if found is None and allow_share:
+            found = self.store.get_by_share_hash(token_hash)
+            if found is not None:
+                via = "share"
+        if found is None and self.recordings is not None:
+            found = self.recordings.publish(self.recordings.database.by_token(token_hash))
+            if found is not None:
+                via = "primary"
         if found is None:
             raise RequestRejected(404, "not found")
+        if not allow_share and token_hash != found.access_token_hash:
+            raise RequestRejected(404, "not found")
+        if allow_share and via in {"share", "orphan"} and self._submission_expired(found):
+            raise RequestRejected(410, SHARE_EXPIRED, reason="share_expired")
         return found
+
+    def _submission_expired(self, submission: Submission) -> bool:
+        """True when the submission is past its validity for share aliases."""
+        if submission.status == "expired":
+            return True
+        try:
+            return parse_utc(submission.expires_at) <= datetime.now(UTC)
+        except ValueError:
+            return False
 
     def _abandon(self, now: datetime) -> None:
         cutoff = now - timedelta(seconds=self.settings.upload_url_seconds)
@@ -1269,6 +1326,8 @@ class SubmissionService:
             if submission.status == "processing":
                 continue
             if submission.status == "expired" and not submission.analysis_dir:
+                if self._expired_identity_remains(submission):
+                    self._clear_expired_identity(submission)
                 continue
             if parse_utc(submission.expires_at) > now:
                 continue
@@ -1298,22 +1357,7 @@ class SubmissionService:
                     submission.id,
                     type(exc).__name__,
                 )
-        self.notices.clear_sealed(submission.id)
-        if self.accounts is not None:
-            self.accounts.drop_history(submission.id)
-        if self.telemetry is not None:
-            best_effort(
-                "unlink_expired",
-                self.telemetry.unlink_user,
-                submission.id,
-            )
-        submission.email = None
-        submission.display_name = None
-        submission.user_id = None
-        submission.status = "expired"
-        submission.error = EXPIRED
-        submission.updated_at = utc_now()
-        self.store.save_submission(submission)
+        self._clear_expired_identity(submission)
         if self.report_store is not None:
             self.report_store.mark_delete_pending(submission.id, datetime.now(UTC))
         self._report_hook("submission_expired", submission.id)
@@ -1392,7 +1436,7 @@ class SubmissionService:
         current = self.store.get(submission.id) or submission
         if current.input_type == "review_code":
             if self.recordings is not None:
-                self.recordings.database.reconcile()
+                self.recordings.reconcile_capacity()
                 current = (
                     self.recordings.publish(self.recordings.database.get(current.id))
                     or current
@@ -1403,7 +1447,11 @@ class SubmissionService:
         gate = self.payments.get(current.id)
         if gate is not None and gate.voucher_state == "pending":
             return self._finish_voucher(current, token)
-        if gate is None or not _ready(gate):
+        if gate is None:
+            return self.project(current)
+        # `_ready` covers the first try_queue win. `_queued_handoff_pending`
+        # finishes local projection after a crash left Postgres already queued.
+        if not _ready(gate) and not _queued_handoff_pending(gate):
             return self.project(current)
         video = self.store.get_video(current.id)
         if video is None:
@@ -1411,7 +1459,10 @@ class SubmissionService:
         facts = self._probe_facts(current, video)
         if facts is None:
             return self.project(self.store.get(current.id) or current)
-        if self.payments.try_queue(current.id):
+        admitted = self.payments.try_queue(current.id) or _queued_handoff_pending(
+            self.payments.get(current.id) or gate
+        )
+        if admitted:
             sealed = token or self.notices.read_sealed(current.id) or ""
             self._queue(current, video, facts, sealed)
         return self.project(self.store.get(current.id) or current)
@@ -1484,7 +1535,7 @@ class SubmissionService:
         """Return the current card session, or open the next attempt."""
         if self.payments is None or self.checkout is None:
             raise RequestRejected(503, PAYMENT_UNAVAILABLE)
-        submission = self._require(token)
+        submission = self._require(token, allow_share=False)
         return self._begin_checkout(submission, f"/review/{token}")
 
     def start_owned_checkout(self, submission: Submission) -> dict[str, str | bool | None]:
@@ -1625,7 +1676,7 @@ class SubmissionService:
 
     def reconcile_checkout_for_token(self, token: str) -> PublicSubmissionResponse:
         """Capability-auth reconcile for a guest review token."""
-        submission = self._require(token)
+        submission = self._require(token, allow_share=False)
         return self.reconcile_open_checkout(submission.id)
 
     def reconcile_checkout_owned(
@@ -1644,6 +1695,53 @@ class SubmissionService:
         self._require_owned(video)
         return video
 
+    def _examined(
+        self,
+        submission: Submission,
+        video: VideoInput,
+        *,
+        category: FailureCategory | None = None,
+    ) -> ProbeFacts | None:
+        """Probe the stored object and bind the digest of those bytes."""
+        dest = self._probe_dest(submission.id, video.object_key)
+        path, temporary = self.storage.local_file(video.object_key, dest)
+        try:
+            return self._examined_file(submission, video, path, category)
+        finally:
+            if temporary and path.is_file():
+                path.unlink()
+
+    def _examined_file(
+        self,
+        submission: Submission,
+        video: VideoInput,
+        path: Path,
+        category: FailureCategory | None,
+    ) -> ProbeFacts | None:
+        try:
+            facts = self.probe(path)
+        except ProbeRejected as exc:
+            self._fail(submission, video, exc.detail, category=category)
+            return None
+        if not self._bind_digest(submission, video, path, category):
+            return None
+        return facts
+
+    def _bind_digest(
+        self,
+        submission: Submission,
+        video: VideoInput,
+        path: Path,
+        category: FailureCategory | None,
+    ) -> bool:
+        """Record the probed SHA-256. A different stored digest rejects the upload."""
+        digest = file_sha256(path)
+        if video.sha256 not in (None, digest):
+            self._fail(submission, video, UPLOAD_MISMATCH, category=category)
+            return False
+        video.sha256 = digest
+        return True
+
     def _probe_dest(self, submission_id: str, object_key: str) -> Path:
         """A probe copy path unique to this call, so no other probe can replace or remove it."""
         suffix = Path(object_key).suffix
@@ -1659,16 +1757,7 @@ class SubmissionService:
                 self.telemetry.validation_started,
                 submission.id,
             )
-        dest = self._probe_dest(submission.id, video.object_key)
-        path, temporary = self.storage.local_file(video.object_key, dest)
-        try:
-            return self.probe(path)
-        except ProbeRejected as exc:
-            self._fail(submission, video, exc.detail, category="invalid_upload")
-            return None
-        finally:
-            if temporary and path.is_file():
-                path.unlink()
+        return self._examined(submission, video, category="invalid_upload")
 
     def _reusable_session(self, gate: SubmissionGate) -> CheckoutSession | str | None:
         """The open session, ``paid`` once a paid session is recorded, or ``pending``.
@@ -1769,11 +1858,54 @@ class SubmissionService:
         submission.updated_at = utc_now()
         self.store.save_submission(submission)
         self._price_event(submission_id, "analysis_failed", "expired")
+        self._clear_expired_identity(submission)
+
+    def _expired_identity_remains(self, submission: Submission) -> bool:
+        """True when an expired row still carries personal identity."""
+        if submission.email or submission.display_name or submission.user_id:
+            return True
+        if self.notices.read_sealed(submission.id):
+            return True
+        video = self.store.get_video(submission.id)
+        return video is not None and bool(video.original_filename)
+
+    def _clear_expired_identity(self, submission: Submission) -> None:
+        """Clear personal identity on an expired submission. Safe to repeat.
+
+        The video object, analysis directory, payment gate, feedback rows, and
+        telemetry runs stay with the caller that already decided to expire.
+        Telemetry loses only ``user_id`` on the first clear that still has one.
+        """
+        video = self.store.get_video(submission.id)
+        if video is not None and video.original_filename:
+            video.original_filename = ""
+            self.store.save_video(video)
+        self.notices.clear_sealed(submission.id)
+        if self.accounts is not None:
+            self.accounts.drop_history(submission.id)
+        if self.telemetry is not None and submission.user_id:
+            best_effort(
+                "unlink_expired",
+                self.telemetry.unlink_user,
+                submission.id,
+            )
+        submission.email = None
+        submission.display_name = None
+        submission.user_id = None
+        submission.updated_at = utc_now()
+        self.store.save_submission(submission)
 
     def _recover_ready(self) -> None:
         if self.payments is None:
             return
-        for submission_id in self.payments.ready_ids():
+        # ready_ids: paid but still received (crash before try_queue).
+        # unfinished_queue_ids: gate queued, local may still be received.
+        pending = list(
+            dict.fromkeys(
+                self.payments.ready_ids() + self.payments.unfinished_queue_ids()
+            )
+        )
+        for submission_id in pending:
             submission = self.store.get(submission_id)
             if submission is not None and submission.status == "received":
                 self.attempt_queue(submission, "")
@@ -1894,6 +2026,15 @@ def _ready(gate: SubmissionGate) -> bool:
         and gate.uploaded
         and gate.payment_state in {"paid", "not_required"}
         and gate.expires_at > datetime.now(UTC)
+    )
+
+
+def _queued_handoff_pending(gate: SubmissionGate) -> bool:
+    """True when Postgres already admitted the job and local projection may lag."""
+    return (
+        gate.status == "queued"
+        and gate.uploaded
+        and gate.payment_state in {"paid", "not_required"}
     )
 
 

@@ -1178,6 +1178,92 @@ def test_reconcile_recovers_queue_after_paid_transition(
     assert second.json()["status"] == "queued"
 
 
+def test_stranded_queue_handoff_finishes_on_maintain(
+    tmp_path: Path, payments: PaymentStore
+) -> None:
+    """Crash after try_queue leaves PG queued and local received; maintain finishes."""
+    payments.set_price(199)
+    checkout = FakeCheckout()
+    client = _client(tmp_path, payments, checkout)
+    created = _create(client)
+    token = _put(client, created)
+    client.post(f"/api/submissions/{token}/uploaded")
+    client.post(f"/api/submissions/{token}/checkout")
+    service = client.app.state.service
+    real_queue = service._queue
+
+    def crash_after_gate(*_args, **_kwargs) -> None:
+        raise RuntimeError("injected crash after try_queue")
+
+    service._queue = crash_after_gate  # type: ignore[method-assign]
+    paid = _webhook(client, _event(checkout.created[0]))
+    assert paid.status_code == 200, paid.text
+    gate, submission = _gate(client, token)
+    assert gate is not None
+    assert gate.status == "queued"
+    assert gate.payment_state == "paid"
+    assert submission.status == "received"
+    assert submission.id in payments.unfinished_queue_ids()
+    assert payments.try_queue(submission.id) is False
+
+    service._queue = real_queue  # type: ignore[method-assign]
+    service.maintain(datetime.now(UTC))
+    finished = client.app.state.store.get(submission.id)
+    assert finished is not None and finished.status == "queued"
+    assert payments.get(submission.id).status == "queued"
+
+
+def test_stranded_queue_handoff_finish_is_idempotent(
+    tmp_path: Path, payments: PaymentStore
+) -> None:
+    payments.set_price(199)
+    checkout = FakeCheckout()
+    client = _client(tmp_path, payments, checkout)
+    created = _create(client)
+    token = _put(client, created)
+    client.post(f"/api/submissions/{token}/uploaded")
+    client.post(f"/api/submissions/{token}/checkout")
+    service = client.app.state.service
+    real_queue = service._queue
+
+    def crash_after_gate(*_args, **_kwargs) -> None:
+        raise RuntimeError("injected crash after try_queue")
+
+    service._queue = crash_after_gate  # type: ignore[method-assign]
+    _webhook(client, _event(checkout.created[0]))
+    service._queue = real_queue  # type: ignore[method-assign]
+    gate, submission = _gate(client, token)
+    assert submission.status == "received"
+    first = service.attempt_queue(submission, token)
+    assert first.status == "queued"
+    second = service.attempt_queue(client.app.state.store.get(submission.id), token)
+    assert second.status == "queued"
+    service.maintain(datetime.now(UTC))
+    assert client.app.state.store.get(submission.id).status == "queued"
+    assert payments.get(submission.id).status == "queued"
+    assert payments.try_queue(submission.id) is False
+
+
+def test_unfinished_queue_ids_ignore_unpaid_received(
+    tmp_path: Path, payments: PaymentStore
+) -> None:
+    payments.set_price(199)
+    client = _client(tmp_path, payments, FakeCheckout())
+    created = _create(client)
+    token = _put(client, created)
+    client.post(f"/api/submissions/{token}/uploaded")
+    gate, submission = _gate(client, token)
+    assert gate is not None
+    assert gate.status == "received"
+    assert gate.payment_state == "unpaid"
+    assert submission.status == "received"
+    assert payments.unfinished_queue_ids() == []
+    assert submission.id not in payments.ready_ids()
+    client.app.state.service.maintain(datetime.now(UTC))
+    assert client.app.state.store.get(submission.id).status == "received"
+    assert payments.get(submission.id).status == "received"
+
+
 def test_stale_checkout_session_cannot_pay_after_replacement(
     tmp_path: Path, payments: PaymentStore
 ) -> None:

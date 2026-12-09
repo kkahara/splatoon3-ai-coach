@@ -7,6 +7,8 @@ This worker is not ``vmv_site.jobs.JobRunner``. A submission found in
 from __future__ import annotations
 
 import json
+import os
+import signal
 import subprocess
 import sys
 import threading
@@ -60,6 +62,18 @@ from splatoon3_ai_coach.media.vision_manifest import VISION_MANIFEST_FILENAME
 
 Command = Callable[[list[str]], int]
 Capacity = Callable[[], int]
+
+# Exit code recorded for stage_finished when a deadline kills the process group.
+STAGE_TIMEOUT_EXIT_CODE = 124
+_TERM_GRACE_SECONDS = 5.0
+
+
+class StageTimeout(Exception):
+    """A CLI stage exceeded its configured deadline."""
+
+    def __init__(self, stage: Stage | None = None) -> None:
+        self.stage = stage
+        super().__init__(stage.value if stage is not None else "stage")
 
 
 def cli_launch() -> list[str]:
@@ -123,10 +137,46 @@ def prototype_extra(settings: PublicSettings) -> list[str]:
     return extra
 
 
-def subprocess_run(argv: list[str]) -> int:
-    """Run one CLI stage. The return code is the only result kept."""
-    completed = subprocess.run(argv, check=False)
-    return int(completed.returncode)
+def subprocess_run(argv: list[str], *, timeout: float) -> int:
+    """Run one CLI stage in its own process group with a hard deadline.
+
+    On expiry the whole group is SIGTERM'd, then SIGKILL'd if needed, reaped,
+    and ``StageTimeout`` is raised so the worker records the interrupted outcome.
+    """
+    if timeout <= 0:
+        raise ValueError("stage timeout must be positive")
+    proc = subprocess.Popen(argv, start_new_session=True)
+    try:
+        return int(proc.wait(timeout=timeout))
+    except subprocess.TimeoutExpired as exc:
+        _terminate_process_group(proc)
+        raise StageTimeout() from exc
+
+
+def _terminate_process_group(proc: subprocess.Popen) -> None:
+    """SIGTERM the process group, then SIGKILL, and wait until reaped."""
+    if proc.poll() is not None:
+        return
+    pid = proc.pid
+    if pid is None:
+        return
+    try:
+        os.killpg(pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=_TERM_GRACE_SECONDS)
+        return
+    except subprocess.TimeoutExpired:
+        pass
+    try:
+        os.killpg(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=_TERM_GRACE_SECONDS)
+    except subprocess.TimeoutExpired:
+        logger.warning("process group {} did not exit after SIGKILL", pid)
 
 
 class PublicWorker:
@@ -403,7 +453,7 @@ class PublicWorker:
                 diagnostic=Diagnostic.SOURCE_MISSING,
             )
             return
-        if submission.input_type == "review_code" and not downloaded_matches(path, video.sha256):
+        if not downloaded_matches(path, video.sha256):
             self._fail(
                 submission,
                 MISMATCH,
@@ -420,7 +470,22 @@ class PublicWorker:
                 path.unlink()
 
     def _stages(self, submission: Submission, analysis: Path, video: Path) -> None:
-        code = self._stage(submission, Stage.ANALYZE, analyze_argv(self.settings, video, analysis))
+        try:
+            self._run_pipeline_stages(submission, analysis, video)
+        except StageTimeout as exc:
+            self._fail(
+                submission,
+                INTERRUPTED,
+                stage=exc.stage,
+                diagnostic=Diagnostic.INTERRUPTED,
+            )
+
+    def _run_pipeline_stages(
+        self, submission: Submission, analysis: Path, video: Path
+    ) -> None:
+        code = self._stage(
+            submission, Stage.ANALYZE, analyze_argv(self.settings, video, analysis)
+        )
         if code == GAME_LANGUAGE_UNDETERMINED_EXIT_CODE:
             self._fail(submission, GAME_LANGUAGE_UNDETERMINED, stage=Stage.ANALYZE)
             return
@@ -615,7 +680,26 @@ class PublicWorker:
                 submission.id,
                 stage,
             )
-        code = self._run(argv)
+        try:
+            code = self._invoke(argv, timeout=self._timeout_for(stage))
+        except StageTimeout:
+            seconds = perf_counter() - started
+            self._stage_seconds.setdefault(submission.id, {})[stage.value] = seconds
+            if self.telemetry is not None:
+                best_effort(
+                    "stage_finished",
+                    self.telemetry.stage_finished,
+                    submission.id,
+                    stage,
+                    exit_code=STAGE_TIMEOUT_EXIT_CODE,
+                    seconds=seconds,
+                )
+            logger.warning(
+                "submission {} stage {} exceeded deadline",
+                submission.id,
+                stage.value,
+            )
+            raise StageTimeout(stage) from None
         seconds = perf_counter() - started
         self._stage_seconds.setdefault(submission.id, {})[stage.value] = seconds
         if self.telemetry is not None:
@@ -629,6 +713,22 @@ class PublicWorker:
             )
         logger.info("submission {} stage {} exit {}", submission.id, stage.value, code)
         return code
+
+    def _timeout_for(self, stage: Stage) -> float:
+        """Configured hard deadline for one CLI stage."""
+        if stage == Stage.ANALYZE:
+            return self.settings.analyze_timeout_seconds
+        if stage == Stage.COACH_INPUTS:
+            return self.settings.coach_inputs_timeout_seconds
+        if stage == Stage.COACH_PROTOTYPE:
+            return self.settings.coach_prototype_timeout_seconds
+        raise ValueError(f"no deadline configured for stage {stage.value}")
+
+    def _invoke(self, argv: list[str], *, timeout: float) -> int:
+        """Run a stage command. Test doubles take argv only; production gets a deadline."""
+        if self._run is subprocess_run:
+            return subprocess_run(argv, timeout=timeout)
+        return self._run(argv)
 
     def _fail(
         self,

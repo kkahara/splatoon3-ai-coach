@@ -99,17 +99,18 @@ class RecordingService:
         code = (draft.voucher_code or "").strip() or None
         voucher_id = svc.attach_voucher(code, ip, now, "review_code")
         svc._check_limits(ip, account.id if account else None, now)
-        if self.database.open_count() >= svc.settings.max_queued:
-            raise RequestRejected(429, "The queue is full. Try again later.")
         quote = self._quote(account, voucher_id)
         email = account_email(account.email if account else draft.email or "")
         if account is not None and not account.verified:
             raise RequestRejected(
                 403, "Verify your email before submitting a review code."
             )
-        token, submission = self._new_submission(account, email)
-        self._capture_canary(submission.id, draft.review_code)
-        self._persist(submission, draft, email, quote, now, account, voucher_id)
+        with svc.store.capacity_guard():
+            if self.database.open_count() >= svc.settings.max_queued:
+                raise RequestRejected(429, "The queue is full. Try again later.")
+            token, submission = self._new_submission(account, email)
+            self._capture_canary(submission.id, draft.review_code)
+            self._persist(submission, draft, email, quote, now, account, voucher_id)
         svc.notices.seal(submission.id, token)
         created = ReviewCodeCreated(
             token=token,
@@ -207,7 +208,7 @@ class RecordingService:
                     decision.reason or decision.outcome,
                 )
         if redeemed:
-            self.database.reconcile()
+            self.reconcile_capacity()
         return redeemed
 
     def _capture_canary(self, submission_id: str, review_code: str) -> None:
@@ -582,6 +583,17 @@ class RecordingService:
         if svc.guest is not None:
             svc.guest.purge_submission(submission.id)
 
+    def reconcile_capacity(self) -> None:
+        """Activate authorized acquisitions under the shared queue-capacity lock.
+
+        ``pending_payment`` activation is occupancy-neutral; expired late-pay
+        reactivation can raise ``open_count`` and shares ``capacity_guard`` with
+        video and review-code create.
+        """
+        svc = self.service
+        with svc.store.capacity_guard():
+            self.database.reconcile(max_open=svc.settings.max_queued)
+
     def reconcile(self) -> None:
         """Rebuild projections and recover committed payment-to-queue transitions.
 
@@ -589,7 +601,7 @@ class RecordingService:
         successful publish in this process; failures are retried on the next pass.
         """
         self.redeem_pending_vouchers()
-        self.database.reconcile()
+        self.reconcile_capacity()
         for row in self.database.snapshots():
             submission_id = row["submission_id"]
             if row["state"] in {"uploading", "ready"} and row["report_expired_at"] is None:
@@ -684,9 +696,13 @@ class RecordingService:
         )
 
     def _contact_request(self, token: str) -> tuple[Submission, dict, int]:
-        """The review-code request behind a review link, while checkout is still open."""
+        """The review-code request behind a review link, while checkout is still open.
+
+        Share tokens are read-only and must not authorize contact resend or
+        address changes. Only the primary write token may mutate contact state.
+        """
         svc = self.service
-        submission = svc._require(token)
+        submission = svc._require(token, allow_share=False)
         row = self.database.get(submission.id)
         if row is None:
             raise RequestRejected(404, "Review-code submission not found.")

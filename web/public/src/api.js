@@ -216,6 +216,15 @@ export async function shareOwnedReview(id) {
   return payload.review_path;
 }
 
+/** Mint a read-only share path from the guest primary write token (never redistributes it). */
+export async function shareGuestReview(token) {
+  const response = await fetch(`/api/submissions/${encodeURIComponent(token)}/share`, {
+    method: "POST",
+  });
+  const payload = await read(response, "The review link was not created.");
+  return payload.review_path;
+}
+
 export async function sendFeedback({ token, id, body }) {
   const path = id
     ? `/api/me/submissions/${encodeURIComponent(id)}/feedback`

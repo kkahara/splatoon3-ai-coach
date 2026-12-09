@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import smtplib
 import uuid
 from email.message import EmailMessage
 from pathlib import Path
@@ -10,6 +9,7 @@ from pathlib import Path
 from loguru import logger
 
 from public_site.errors import MAIL_FAILED, RequestRejected
+from public_site.mail import send_smtp
 from public_site.models import Submission
 from public_site.settings import PublicSettings
 
@@ -103,7 +103,7 @@ class NoticeSender:
             try:
                 logger.info("notice confirmation send attempted")
                 _smtp(self.settings, email, CONFIRM_SUBJECT, body)
-            except smtplib.SMTPException:
+            except OSError:
                 logger.exception("notice confirmation SMTP rejected")
                 raise RequestRejected(502, MAIL_FAILED) from None
         else:
@@ -119,7 +119,7 @@ class NoticeSender:
         if self.settings.smtp_host:
             try:
                 _smtp(self.settings, email, subject, body)
-            except smtplib.SMTPException:
+            except OSError:
                 logger.exception("account notice {} failed", kind)
                 raise RequestRejected(502, MAIL_FAILED) from None
         else:
@@ -185,8 +185,4 @@ def _smtp(settings: PublicSettings, email: str, subject: str, body: str) -> None
     message["From"] = settings.smtp_from or settings.smtp_user
     message["To"] = email
     message.set_content(body)
-    with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=30) as smtp:
-        smtp.starttls()
-        if settings.smtp_user:
-            smtp.login(settings.smtp_user, settings.smtp_password)
-        smtp.send_message(message)
+    send_smtp(settings, message)

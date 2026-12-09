@@ -248,11 +248,18 @@ class RecordingStore:
             self._event(conn, submission_id, "contact_email_changed", None, {})
         return True
 
-    def reconcile(self) -> None:
+    def reconcile(self, *, max_open: int | None = None) -> None:
         """Recover authorized activation after any crash, without the checkout deadline.
 
         The only activation path for both card payments and redeemed vouchers.
         It reads committed gate state alone, so it is safe to repeat.
+
+        ``pending_payment`` → ``awaiting_recording`` does not change
+        ``open_count`` and always runs. ``expired`` → ``awaiting_recording``
+        increases occupancy, so it runs only when ``max_open`` is set and the
+        current open count is below that cap. Callers that may reopen expired
+        work must pass ``max_open`` (typically ``settings.max_queued``) while
+        holding ``PublicStore.capacity_guard``.
         """
         with self._conn() as conn:
             rows = conn.execute(
@@ -261,7 +268,7 @@ class RecordingStore:
                    FROM submission_gates g
                    WHERE a.submission_id = g.submission_id
                      AND g.source = 'nintendo_review_code' AND {AUTHORIZED}
-                     AND a.contact_verified_at IS NOT NULL AND a.state IN ('pending_payment', 'expired')
+                     AND a.contact_verified_at IS NOT NULL AND a.state = 'pending_payment'
                    RETURNING a.submission_id""",
             ).fetchall()
             for row in rows:
@@ -272,6 +279,37 @@ class RecordingStore:
                    AND a.state = 'pending_payment' AND g.status = 'expired'
                    AND NOT {AUTHORIZED}""",
             )
+            if max_open is not None:
+                self._reactivate_expired(conn, max_open)
+
+    def _reactivate_expired(self, conn, max_open: int) -> None:
+        """Reopen authorized expired rows while ``open_count`` stays ≤ ``max_open``."""
+        candidates = conn.execute(
+            f"""SELECT a.submission_id FROM review_code_acquisitions a
+                JOIN submission_gates g USING (submission_id)
+                WHERE a.state = 'expired'
+                  AND g.source = 'nintendo_review_code' AND {AUTHORIZED}
+                  AND a.contact_verified_at IS NOT NULL
+                ORDER BY a.submission_id
+                FOR UPDATE OF a""",
+        ).fetchall()
+        for candidate in candidates:
+            open_n = conn.execute(
+                """SELECT count(*) AS n FROM review_code_acquisitions
+                   WHERE state NOT IN ('expired', 'closed', 'ready')"""
+            ).fetchone()["n"]
+            if open_n >= max_open:
+                break
+            row = conn.execute(
+                """UPDATE review_code_acquisitions
+                   SET state = 'awaiting_recording', queued_at = now(),
+                       version = version + 1
+                   WHERE submission_id = %s AND state = 'expired'
+                   RETURNING submission_id""",
+                (candidate["submission_id"],),
+            ).fetchone()
+            if row is not None:
+                self._event(conn, row["submission_id"], "paid_recording_queued", None, {})
 
     def pending_voucher_ids(self) -> list[str]:
         """Verified, unpaid requests whose attached voucher is not yet redeemed.

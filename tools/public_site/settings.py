@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import uuid
 from dataclasses import dataclass, field
@@ -33,7 +34,39 @@ def _flag(name: str) -> bool:
 
 def _addresses(name: str) -> tuple[str, ...]:
     """Comma-separated email addresses; blanks are dropped."""
-    return tuple(part.strip() for part in os.environ.get(name, "").split(",") if part.strip())
+    return tuple(
+        part.strip() for part in os.environ.get(name, "").split(",") if part.strip()
+    )
+
+
+def _proxy_networks(
+    name: str,
+) -> tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...]:
+    """Comma-separated proxy IPs or CIDRs that may set forwarded client identity."""
+    networks: list[ipaddress.IPv4Network | ipaddress.IPv6Network] = []
+    for part in os.environ.get(name, "").split(","):
+        text = part.strip()
+        if not text:
+            continue
+        try:
+            networks.append(ipaddress.ip_network(text, strict=False))
+        except ValueError:
+            logger.warning("{} entry {!r} is not an IP or CIDR; ignoring", name, text)
+    return tuple(networks)
+
+
+def _uses_local_default_db_password(database_url: str) -> bool:
+    """True when the URL password is the Compose/local fallback ``coach``."""
+    from urllib.parse import unquote, urlsplit
+
+    netloc = urlsplit(database_url).netloc
+    if "@" not in netloc:
+        return False
+    userinfo = netloc.rsplit("@", 1)[0]
+    if ":" not in userinfo:
+        return False
+    _user, password = userinfo.split(":", 1)
+    return unquote(password) == "coach"
 
 
 def _strict_flag(name: str) -> bool | None:
@@ -44,6 +77,22 @@ def _strict_flag(name: str) -> bool | None:
     if value == "1":
         return True
     return None
+
+
+def _positive_float(name: str, default: float) -> float:
+    """Positive float from the environment, or ``default`` when unset/invalid."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        logger.warning("{} is not a number; using {}", name, default)
+        return default
+    if value <= 0:
+        logger.warning("{} must be positive; using {}", name, default)
+        return default
+    return value
 
 
 def _media_url_seconds() -> int | None:
@@ -74,7 +123,9 @@ def _worker_capacity() -> int:
         return 1
     if not _legacy_capacity_warned:
         _legacy_capacity_warned = True
-        logger.warning("PUBLIC_MAX_CONCURRENT is deprecated; set PUBLIC_WORKER_CAPACITY instead")
+        logger.warning(
+            "PUBLIC_MAX_CONCURRENT is deprecated; set PUBLIC_WORKER_CAPACITY instead"
+        )
     return int(legacy)
 
 
@@ -113,15 +164,30 @@ class PublicSettings:
     account_submissions_per_hour: int = 5
     submission_window_seconds: int = 3600
     accounts_per_ip: int = 3
+    # Interactive auth throttles (separate from lifetime signup quotas).
+    auth_window_seconds: int = 3600
+    auth_login_per_ip: int = 30
+    auth_login_per_email: int = 10
+    auth_forgot_per_ip: int = 20
+    auth_forgot_per_email: int = 3
+    auth_register_per_ip: int = 20
+    auth_register_per_email: int = 5
+    auth_reset_per_ip: int = 20
     max_queued: int = 20
     # This worker's capacity, not a site-wide limit. Postgres overrides it per worker_key.
     max_concurrent_jobs: int = 1
     # Configuration identity a capacity is stored under. Not a process id; see worker_id.
     worker_key: str = "default"
+    # Hard deadlines for each CLI stage (process-group kill on expiry).
+    analyze_timeout_seconds: float = 7200
+    coach_inputs_timeout_seconds: float = 1800
+    coach_prototype_timeout_seconds: float = 3600
     review_codes_enabled: bool = False
     retention_days: int = 30
     account_retention_days: int = 365
     database_url: str = field(default="", repr=False)
+    # Optional migrator URL for ensure_schema. Empty → use database_url (legacy).
+    migrate_database_url: str = field(default="", repr=False)
     upload_url_seconds: int = 900
     # None means PUBLIC_MEDIA_URL_SECONDS was set but invalid (see media_url_problem).
     media_url_seconds: int | None = DEFAULT_MEDIA_URL_SECONDS
@@ -129,7 +195,9 @@ class PublicSettings:
     turnstile_site_key: str | None = None
     dev_mode: bool = False
     public_base_url: str = "http://127.0.0.1:8770"
+    # Forwarded client IP is used only when trust_proxy is on AND the peer matches.
     trust_proxy: bool = False
+    trusted_proxy_cidrs: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = ()
     r2_account_id: str = ""
     r2_access_key_id: str = field(default="", repr=False)
     r2_secret_access_key: str = field(default="", repr=False)
@@ -144,6 +212,10 @@ class PublicSettings:
     admin_slow_seconds: int = 600
     stripe_secret_key: str = field(default="", repr=False)
     stripe_webhook_secret: str = field(default="", repr=False)
+    # Raw Stripe webhook body ceiling (bytes). Chunked bodies still stop here.
+    stripe_webhook_max_bytes: int = 256 * 1024
+    # Control-plane JSON body ceiling for routes that buffer the request.
+    json_body_max_bytes: int = 64 * 1024
     voucher_hmac_secret: str = field(default="", repr=False)
     payment_hold_seconds: int = 24 * 60 * 60
     contact_to: str = ""
@@ -153,6 +225,11 @@ class PublicSettings:
     report_publish: bool | None = False
     report_expiry_delete: bool | None = False
     report_sweep: bool | None = False
+
+    @property
+    def schema_database_url(self) -> str:
+        """URL used for DDL / ``ensure_schema`` (migrator when configured)."""
+        return self.migrate_database_url or self.database_url
 
     @property
     def r2_ready(self) -> bool:
@@ -170,11 +247,7 @@ class PublicSettings:
             return "PUBLIC_STORAGE must be local or r2"
         if self.storage == "r2" and not self.r2_ready:
             return "R2 credentials are required when PUBLIC_STORAGE=r2"
-        if (
-            self.storage == "r2"
-            and self.dev_mode
-            and self.r2_bucket == PROD_R2_BUCKET
-        ):
+        if self.storage == "r2" and self.dev_mode and self.r2_bucket == PROD_R2_BUCKET:
             return "PUBLIC_R2_BUCKET must not be the production bucket in PUBLIC_DEV_MODE"
         return None
 
@@ -215,9 +288,16 @@ class PublicSettings:
         if not self.r2_ready:
             return "R2 credentials are required when PUBLIC_DEV_MODE is off"
         if self.r2_bucket != PROD_R2_BUCKET:
-            return f"PUBLIC_R2_BUCKET must be {PROD_R2_BUCKET} when PUBLIC_DEV_MODE is off"
+            return (
+                f"PUBLIC_R2_BUCKET must be {PROD_R2_BUCKET} when PUBLIC_DEV_MODE is off"
+            )
         if not self.database_url:
             return "PUBLIC_DATABASE_URL is required when PUBLIC_DEV_MODE is off"
+        if _uses_local_default_db_password(self.database_url):
+            return (
+                "PUBLIC_DATABASE_URL must not use the local default password "
+                "when PUBLIC_DEV_MODE is off"
+            )
         if self.report_publish is not True:
             return "PUBLIC_REPORT_PUBLISH must be 1 when PUBLIC_DEV_MODE is off"
         if self.report_expiry_delete is not True:
@@ -260,8 +340,12 @@ class PublicSettings:
             host=os.environ.get("PUBLIC_HOST", "127.0.0.1"),
             port=int(os.environ.get("PUBLIC_PORT", "8770")),
             storage=os.environ.get("PUBLIC_STORAGE", "local").strip() or "local",
-            max_video_bytes=int(os.environ.get("PUBLIC_MAX_VIDEO_BYTES", str(750 * _MIB))),
-            max_duration_seconds=float(os.environ.get("PUBLIC_MAX_DURATION_SECONDS", "1800")),
+            max_video_bytes=int(
+                os.environ.get("PUBLIC_MAX_VIDEO_BYTES", str(750 * _MIB))
+            ),
+            max_duration_seconds=float(
+                os.environ.get("PUBLIC_MAX_DURATION_SECONDS", "1800")
+            ),
             submissions_per_hour=submissions,
             guest_submissions_per_hour=int(
                 os.environ.get("PUBLIC_GUEST_VIDEO_PER_HOUR", "2")
@@ -273,19 +357,46 @@ class PublicSettings:
             accounts_per_ip=int(
                 os.environ.get("PUBLIC_ACCOUNTS_PER_IP", "50" if relaxed else "3")
             ),
+            auth_window_seconds=int(os.environ.get("PUBLIC_AUTH_WINDOW_SECONDS", "3600")),
+            auth_login_per_ip=int(os.environ.get("PUBLIC_AUTH_LOGIN_PER_IP", "30")),
+            auth_login_per_email=int(os.environ.get("PUBLIC_AUTH_LOGIN_PER_EMAIL", "10")),
+            auth_forgot_per_ip=int(os.environ.get("PUBLIC_AUTH_FORGOT_PER_IP", "20")),
+            auth_forgot_per_email=int(
+                os.environ.get("PUBLIC_AUTH_FORGOT_PER_EMAIL", "3")
+            ),
+            auth_register_per_ip=int(os.environ.get("PUBLIC_AUTH_REGISTER_PER_IP", "20")),
+            auth_register_per_email=int(
+                os.environ.get("PUBLIC_AUTH_REGISTER_PER_EMAIL", "5")
+            ),
+            auth_reset_per_ip=int(os.environ.get("PUBLIC_AUTH_RESET_PER_IP", "20")),
             max_queued=int(os.environ.get("PUBLIC_MAX_QUEUED", "20")),
             max_concurrent_jobs=_worker_capacity(),
             worker_key=os.environ.get("PUBLIC_WORKER_KEY", "").strip() or "default",
+            analyze_timeout_seconds=_positive_float(
+                "PUBLIC_ANALYZE_TIMEOUT_SECONDS", 7200
+            ),
+            coach_inputs_timeout_seconds=_positive_float(
+                "PUBLIC_COACH_INPUTS_TIMEOUT_SECONDS", 1800
+            ),
+            coach_prototype_timeout_seconds=_positive_float(
+                "PUBLIC_COACH_PROTOTYPE_TIMEOUT_SECONDS", 3600
+            ),
             review_codes_enabled=_flag("PUBLIC_REVIEW_CODES_ENABLED"),
             retention_days=int(os.environ.get("PUBLIC_RETENTION_DAYS", "30")),
-            account_retention_days=int(os.environ.get("PUBLIC_ACCOUNT_RETENTION_DAYS", "365")),
+            account_retention_days=int(
+                os.environ.get("PUBLIC_ACCOUNT_RETENTION_DAYS", "365")
+            ),
             database_url=os.environ.get("PUBLIC_DATABASE_URL", "").strip(),
+            migrate_database_url=os.environ.get(
+                "PUBLIC_MIGRATE_DATABASE_URL", ""
+            ).strip(),
             media_url_seconds=_media_url_seconds(),
             turnstile_secret=os.environ.get("PUBLIC_TURNSTILE_SECRET") or None,
             turnstile_site_key=os.environ.get("PUBLIC_TURNSTILE_SITE_KEY") or None,
             dev_mode=dev_mode,
             public_base_url=base,
             trust_proxy=_flag("PUBLIC_TRUST_PROXY"),
+            trusted_proxy_cidrs=_proxy_networks("PUBLIC_TRUSTED_PROXIES"),
             r2_account_id=os.environ.get("PUBLIC_R2_ACCOUNT_ID", ""),
             r2_access_key_id=os.environ.get("PUBLIC_R2_ACCESS_KEY_ID", ""),
             r2_secret_access_key=os.environ.get("PUBLIC_R2_SECRET_ACCESS_KEY", ""),
@@ -299,9 +410,19 @@ class PublicSettings:
             llm_provider=os.environ.get("PUBLIC_LLM_PROVIDER", "").strip(),
             admin_slow_seconds=int(os.environ.get("PUBLIC_ADMIN_SLOW_SECONDS", "600")),
             stripe_secret_key=os.environ.get("PUBLIC_STRIPE_SECRET_KEY", "").strip(),
-            stripe_webhook_secret=os.environ.get("PUBLIC_STRIPE_WEBHOOK_SECRET", "").strip(),
+            stripe_webhook_secret=os.environ.get(
+                "PUBLIC_STRIPE_WEBHOOK_SECRET", ""
+            ).strip(),
+            stripe_webhook_max_bytes=int(
+                os.environ.get("PUBLIC_STRIPE_WEBHOOK_MAX_BYTES", str(256 * 1024))
+            ),
+            json_body_max_bytes=int(
+                os.environ.get("PUBLIC_JSON_BODY_MAX_BYTES", str(64 * 1024))
+            ),
             voucher_hmac_secret=os.environ.get("PUBLIC_VOUCHER_HMAC_SECRET", "").strip(),
-            payment_hold_seconds=int(os.environ.get("PUBLIC_PAYMENT_HOLD_SECONDS", str(24 * 60 * 60))),
+            payment_hold_seconds=int(
+                os.environ.get("PUBLIC_PAYMENT_HOLD_SECONDS", str(24 * 60 * 60))
+            ),
             contact_to=os.environ.get("PUBLIC_CONTACT_TO", "").strip(),
             contact_messages_per_hour=int(os.environ.get("PUBLIC_CONTACT_PER_HOUR", "5")),
             admin_alert_to=_addresses("PUBLIC_ADMIN_ALERT_TO"),

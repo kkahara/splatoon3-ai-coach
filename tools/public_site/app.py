@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import ipaddress
 from collections.abc import Callable
 from datetime import UTC, datetime
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
 from fastapi.staticfiles import StaticFiles
 from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -16,13 +22,16 @@ from public_site.accounts import Account, AccountStore, account_email
 from public_site.contact import ContactDraft, accept_contact
 from public_site.errors import (
     ACCOUNTS_UNAVAILABLE,
+    AUTH_RATE_LIMIT,
     BAD_LINK,
     LOGIN_REQUIRED,
     PAYMENT_UNAVAILABLE,
     WORKER_CAPACITY_UNAVAILABLE,
     RequestRejected,
 )
+from public_site.request_limits import BodyTooLarge, read_limited_body
 from public_site.history import match_identity, moment_count
+from public_site.limits import RateLimiter
 from public_site.localize import Translator, build_translator
 from public_site.models import DisplayLocale, HistoryItem, PublicConfig, Submission
 from public_site.notices import NoticeSender
@@ -33,7 +42,12 @@ from public_site.recording_service import RecordingService
 from public_site.recording_store import RecordingStore
 from public_site.report_publisher import build_report_publisher, open_report_storage
 from public_site.report_store import ReportStore
-from public_site.service import LocalMedia, MediaAssetKind, PresignedMedia, SubmissionService
+from public_site.service import (
+    LocalMedia,
+    MediaAssetKind,
+    PresignedMedia,
+    SubmissionService,
+)
 from public_site.settings import PublicSettings
 from public_site.share_page import review_html, review_token
 from public_site.storage import LocalStorage, ObjectExists, R2Storage
@@ -44,7 +58,7 @@ from public_site.stripe_checkout import (
     StripeCheckout,
 )
 from public_site.telemetry import TelemetryStore
-from public_site.tokens import hash_ip, hash_token, new_token
+from public_site.tokens import hash_ip, hash_token
 from public_site.turnstile import build_verifier
 from public_site.vouchers import VoucherStore, preview_payload
 from public_site.worker import Command, PublicWorker, subprocess_run
@@ -247,25 +261,30 @@ def create_app(
     store = store or PublicStore(settings.root)
     storage = storage or open_storage(settings)
     notices = notices or NoticeSender(settings)
+    wiring_defaults = (
+        accounts is None
+        or telemetry is None
+        or payments is None
+        or capacities is None
+        or report_store is None
+    )
+    if wiring_defaults and settings.schema_database_url:
+        from public_site.schema_bootstrap import ensure_public_schemas
+
+        ensure_public_schemas(settings.schema_database_url, settings)
     if accounts is None and settings.database_url:
         accounts = AccountStore(settings.database_url)
-        accounts.ensure_schema()
     if telemetry is None and settings.database_url:
         telemetry = TelemetryStore(settings.database_url)
-        telemetry.ensure_schema()
     if payments is None and settings.database_url:
         payments = PaymentStore(settings.database_url)
-        payments.ensure_schema()
     vouchers = None
     if payments is not None:
         vouchers = VoucherStore(payments.database_url, settings.voucher_hmac_secret)
-        vouchers.ensure_schema()
     if capacities is None and settings.database_url:
         capacities = WorkerCapacityStore(settings.database_url)
-        capacities.ensure_schema()
     if report_store is None and settings.database_url:
         report_store = ReportStore(settings.database_url)
-        report_store.ensure_schema()
     if checkout is None and settings.stripe_secret_key:
         checkout = StripeCheckout(settings.stripe_secret_key)
     if translator is None:
@@ -287,9 +306,6 @@ def create_app(
         verifier = build_verifier(settings)
     if settings.review_codes_enabled and payments is not None and accounts is not None:
         recording_store = RecordingStore(payments, storage.url_seconds)
-        recording_store.ensure_schema(
-            settings.retention_days, settings.account_retention_days
-        )
         service.recordings = RecordingService(service, recording_store)
         _prepare_canary(service.recordings)
     service.report_store = report_store
@@ -631,7 +647,9 @@ def _routes(
             raise HTTPException(status_code=503, detail=PAYMENT_UNAVAILABLE)
         payload = _reference_payload(payments, service, reference[:64])
         if payload is None:
-            raise HTTPException(status_code=404, detail="No submission has that reference.")
+            raise HTTPException(
+                status_code=404, detail="No submission has that reference."
+            )
         return payload
 
     @app.put("/api/admin/upload-limit")
@@ -643,18 +661,29 @@ def _routes(
         return _limit_payload(service)
 
     @app.get("/api/submissions/{token}")
-    def get_submission(token: str, request: Request, locale: DisplayLocale = "en") -> dict:
+    def get_submission(
+        token: str, request: Request, locale: DisplayLocale = "en"
+    ) -> dict:
         try:
             view = service.view(token, locale, request.cookies.get(NOTICE_COOKIE, ""))
         except RequestRejected as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+            return _rejected(exc)
         return view.model_dump()
+
+    @app.post("/api/submissions/{token}/share")
+    def post_guest_share(token: str) -> dict:
+        """Mint a read-only share URL from the primary write token (F5)."""
+        try:
+            return service.mint_share_for_token(token)
+        except RequestRejected as exc:
+            return _rejected(exc)
 
     @app.post("/api/submissions/{token}/feedback")
     def post_guest_feedback(token: str, body: FeedbackBody) -> dict:
-        submission = service.store.get_by_hash(hash_token(token))
-        if submission is None:
-            raise HTTPException(status_code=404, detail="not found")
+        try:
+            submission = service._require(token, allow_share=False)
+        except RequestRejected as exc:
+            return _rejected(exc)
         return _save_feedback(accounts, submission.id, None, body.body)
 
     @app.get("/api/submissions/{token}/moments/{index}/frame")
@@ -772,7 +801,12 @@ def _event_rows(payments: PaymentStore) -> list[dict]:
 async def _stripe_webhook(request: Request, settings, service, worker, checkout) -> dict:
     if checkout is None or not settings.stripe_webhook_secret:
         raise HTTPException(status_code=503, detail=PAYMENT_UNAVAILABLE)
-    payload = await request.body()
+    try:
+        payload = await read_limited_body(
+            request, settings.stripe_webhook_max_bytes
+        )
+    except BodyTooLarge as exc:
+        raise HTTPException(status_code=413, detail="payload too large") from exc
     signature = request.headers.get("stripe-signature", "")
     try:
         event = checkout.construct_event(
@@ -795,13 +829,35 @@ def _register_dev_upload(app: FastAPI, storage) -> None:
 
     @app.put("/api/dev-upload/{grant_id}")
     async def put_dev_upload(grant_id: str, request: Request) -> dict:
-        body = await request.body()
+        # Bound the body to the grant's declared size (set at create). That keeps
+        # reads finite for S10 without applying the non-admin settings cap to
+        # admin grants that already skipped the size check. Production R2 does
+        # not register this route (allows_dev_upload=False).
+        grant = storage.upload_grant(grant_id)
+        if grant is None:
+            raise HTTPException(status_code=404, detail="not found")
+        try:
+            limit = int(grant["size_bytes"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HTTPException(status_code=404, detail="not found") from exc
+        if limit <= 0:
+            raise HTTPException(
+                status_code=413, detail="That video is too large."
+            )
+        try:
+            body = await read_limited_body(request, limit)
+        except BodyTooLarge as exc:
+            raise HTTPException(
+                status_code=413, detail="That video is too large."
+            ) from exc
         try:
             storage.write_grant(grant_id, body)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="not found") from exc
         except ObjectExists as exc:
-            raise HTTPException(status_code=412, detail="An object already exists.") from exc
+            raise HTTPException(
+                status_code=412, detail="An object already exists."
+            ) from exc
         except ValueError as exc:
             raise HTTPException(
                 status_code=413, detail="That video is too large."
@@ -878,12 +934,32 @@ def _parse_byte_range(header: str, total: int) -> tuple[int, int, int]:
 
 
 def _auth_routes(app, settings, service, accounts, notices) -> None:
+    auth_limiter = RateLimiter(
+        service.store,
+        limit=1,
+        window_seconds=settings.auth_window_seconds,
+    )
+
+    def _throttle(checks: list[tuple[str, int]], now: datetime) -> None:
+        """Refuse before password hashing or mail when any auth bucket is full."""
+        if auth_limiter.allow_all(checks, now) is not None:
+            raise RequestRejected(429, AUTH_RATE_LIMIT)
+
     @app.post("/api/auth/register")
     def post_register(body: RegisterBody, request: Request) -> dict:
         store = _require_accounts(accounts)
         now = datetime.now(UTC)
         try:
             email = account_email(body.email)
+            ip_key = "auth-register-ip:" + hash_ip(_client_ip(request, settings))
+            email_key = "auth-register-email:" + hash_token(email)
+            _throttle(
+                [
+                    (ip_key, settings.auth_register_per_ip),
+                    (email_key, settings.auth_register_per_email),
+                ],
+                now,
+            )
             token = store.register(
                 name=body.name,
                 email=email,
@@ -909,22 +985,40 @@ def _auth_routes(app, settings, service, accounts, notices) -> None:
         return _session_response(account, token, settings)
 
     @app.post("/api/auth/login")
-    def post_login(body: LoginBody) -> JSONResponse:
+    def post_login(body: LoginBody, request: Request) -> JSONResponse:
         store = _require_accounts(accounts)
+        now = datetime.now(UTC)
         try:
-            account, token = store.login(
-                email=body.email, password=body.password, now=datetime.now(UTC)
+            email = account_email(body.email)
+            ip_key = "auth-login-ip:" + hash_ip(_client_ip(request, settings))
+            email_key = "auth-login-email:" + hash_token(email)
+            _throttle(
+                [
+                    (ip_key, settings.auth_login_per_ip),
+                    (email_key, settings.auth_login_per_email),
+                ],
+                now,
             )
+            account, token = store.login(email=email, password=body.password, now=now)
         except RequestRejected as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
         return _session_response(account, token, settings)
 
     @app.post("/api/auth/forgot")
-    def post_forgot(body: ForgotBody) -> dict:
+    def post_forgot(body: ForgotBody, request: Request) -> dict:
         store = _require_accounts(accounts)
         now = datetime.now(UTC)
         try:
             email = account_email(body.email)
+            ip_key = "auth-forgot-ip:" + hash_ip(_client_ip(request, settings))
+            email_key = "auth-forgot-email:" + hash_token(email)
+            _throttle(
+                [
+                    (ip_key, settings.auth_forgot_per_ip),
+                    (email_key, settings.auth_forgot_per_email),
+                ],
+                now,
+            )
             token = store.request_reset(email, now)
             if token:
                 notices.send_account(
@@ -935,12 +1029,13 @@ def _auth_routes(app, settings, service, accounts, notices) -> None:
         return {"sent": True}
 
     @app.post("/api/auth/reset")
-    def post_reset(body: TokenBody) -> JSONResponse:
+    def post_reset(body: TokenBody, request: Request) -> JSONResponse:
         store = _require_accounts(accounts)
+        now = datetime.now(UTC)
         try:
-            account, token = store.reset_password(
-                body.token, body.password, datetime.now(UTC)
-            )
+            ip_key = "auth-reset-ip:" + hash_ip(_client_ip(request, settings))
+            _throttle([(ip_key, settings.auth_reset_per_ip)], now)
+            account, token = store.reset_password(body.token, body.password, now)
         except RequestRejected as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
         return _session_response(account, token, settings)
@@ -979,9 +1074,10 @@ def _auth_routes(app, settings, service, accounts, notices) -> None:
     def post_share(submission_id: str, request: Request) -> dict:
         user = _required_user(request, accounts)
         submission = _owned(accounts, service.store, user, submission_id)
-        token = new_token()
-        service.store.remember_token(submission.id, hash_token(token))
-        return {"review_path": f"/review/{token}"}
+        try:
+            return service.mint_share_link(submission)
+        except RequestRejected as exc:
+            return _rejected(exc)
 
     @app.get("/api/me/submissions/{submission_id}")
     def get_owned(
@@ -1232,14 +1328,39 @@ def _rejected(exc: RequestRejected) -> JSONResponse:
 
 
 def _client_ip(request: Request, settings: PublicSettings) -> str:
-    if settings.trust_proxy:
+    """Client identity for abuse controls.
+
+    Forwarded headers are honored only when ``trust_proxy`` is on and the
+    immediate peer is listed in ``trusted_proxy_cidrs``. Direct callers cannot
+    choose their own client IP through ``cf-connecting-ip`` or ``x-real-ip``.
+    """
+    peer = request.client.host if request.client is not None else None
+    if (
+        settings.trust_proxy
+        and peer is not None
+        and _trusted_proxy_peer(peer, settings.trusted_proxy_cidrs)
+    ):
         for header in ("cf-connecting-ip", "x-real-ip"):
             forwarded = request.headers.get(header)
             if forwarded:
                 return forwarded.split(",")[0].strip()
-    if request.client is None:
+    if peer is None:
         return "unknown"
-    return request.client.host
+    return peer
+
+
+def _trusted_proxy_peer(
+    peer: str,
+    trusted: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> bool:
+    """True when the connecting peer is one of the configured proxy networks."""
+    if not trusted:
+        return False
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return False
+    return any(address in network for network in trusted)
 
 
 def _mount_ui(app: FastAPI, settings: PublicSettings, service: SubmissionService) -> None:

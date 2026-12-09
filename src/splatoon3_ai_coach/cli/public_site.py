@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import webbrowser
 from datetime import UTC, datetime
+from pathlib import Path
 
 import typer
 from loguru import logger
@@ -67,10 +68,11 @@ def _set_admin_role(email: str, role: str) -> None:
     settings = PublicSettings.from_env()
     if not settings.database_url:
         raise typer.BadParameter("PUBLIC_DATABASE_URL is required")
+    from public_site.schema_bootstrap import ensure_public_schemas
+
+    ensure_public_schemas(settings.schema_database_url, settings, review_codes=False)
     accounts = AccountStore(settings.database_url)
-    accounts.ensure_schema()
     telemetry = TelemetryStore(settings.database_url)
-    telemetry.ensure_schema()
     try:
         user_id, before, after = accounts.set_role(email, role)
     except ValueError as exc:
@@ -108,14 +110,74 @@ def backfill_telemetry() -> None:
     settings = PublicSettings.from_env()
     if not settings.database_url:
         raise typer.BadParameter("PUBLIC_DATABASE_URL is required")
-    AccountStore(settings.database_url).ensure_schema()
+    from public_site.schema_bootstrap import ensure_public_schemas
+
+    ensure_public_schemas(settings.schema_database_url, settings, review_codes=False)
     telemetry = TelemetryStore(settings.database_url)
-    telemetry.ensure_schema()
     counts = backfill_store(PublicStore(settings.root), telemetry)
     typer.echo(
         "updated={updated} skipped_expired={skipped_expired} "
         "skipped_missing={skipped_missing}".format(**counts)
     )
+
+
+@public_admin_app.command("legacy-share-tokens")
+def legacy_share_tokens(
+    root: Path = typer.Option(
+        ...,
+        "--root",
+        help="Public store root containing by_token/ and submissions/.",
+        exists=True,
+        file_okay=False,
+        dir_okay=True,
+        resolve_path=True,
+    ),
+    apply: bool = typer.Option(
+        False,
+        "--apply",
+        help="Perform migration. Default is dry-run inventory only.",
+    ),
+    json_out: bool = typer.Option(
+        False,
+        "--json",
+        help="Print the redacted report as JSON (no token hashes).",
+    ),
+) -> None:
+    """Classify or migrate pre-S8 share aliases from by_token to by_share_token.
+
+    Primary access_token_hash pointers are never modified. Ambiguous and
+    conflicting pointers are skipped. Reports use opaque refs only.
+    """
+    require_repo_tools("public-admin")
+    from public_site.legacy_share_migration import migrate
+
+    report = migrate(root, apply=apply)
+    if json_out:
+        import json
+
+        typer.echo(json.dumps(report.to_public_dict(), indent=2, sort_keys=True))
+        return
+    mode = "apply" if apply else "dry-run"
+    typer.echo(f"mode={mode} root={root}")
+    typer.echo(
+        "primary={primary} legacy_share={legacy_share} "
+        "already_migrated={already_migrated} ambiguous={ambiguous} "
+        "missing_submission={missing_submission} "
+        "duplicate_conflict={duplicate_conflict} invalid={invalid}".format(
+            primary=report.primary,
+            legacy_share=report.legacy_share,
+            already_migrated=report.already_migrated,
+            ambiguous=report.ambiguous,
+            missing_submission=report.missing_submission,
+            duplicate_conflict=report.duplicate_conflict,
+            invalid=report.invalid,
+        )
+    )
+    if apply:
+        typer.echo(
+            f"migrated={report.migrated} repaired={report.repaired} "
+            f"skipped={report.skipped}"
+        )
 
 
 @voucher_app.command("issue")
@@ -281,10 +343,11 @@ def _vouchers(*, need_secret: bool = True, ensure: bool = True):
         raise typer.BadParameter("PUBLIC_DATABASE_URL is required")
     if need_secret and not settings.voucher_hmac_secret:
         raise typer.BadParameter("PUBLIC_VOUCHER_HMAC_SECRET is required")
-    store = VoucherStore(settings.database_url, settings.voucher_hmac_secret)
     if ensure:
-        store.ensure_schema()
-    return store
+        VoucherStore(
+            settings.schema_database_url, settings.voucher_hmac_secret
+        ).ensure_schema()
+    return VoucherStore(settings.database_url, settings.voucher_hmac_secret)
 
 
 def _read(load):

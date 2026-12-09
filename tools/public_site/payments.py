@@ -868,6 +868,25 @@ class PaymentStore:
             ).fetchall()
         return [str(row["submission_id"]) for row in rows]
 
+    def unfinished_queue_ids(self) -> list[str]:
+        """Gates already queued whose local projection may still be received.
+
+        Used after a crash between ``try_queue`` and the local ``_queue`` write.
+        No ``expires_at`` filter: the job was already admitted.
+        """
+        source_clause = "AND source = 'upload'" if self.source_column_available else ""
+        with self._conn() as conn:
+            rows = conn.execute(
+                f"""
+                SELECT submission_id FROM submission_gates
+                WHERE status = 'queued'
+                  AND uploaded
+                  {source_clause}
+                  AND payment_state IN ('paid', 'not_required')
+                """
+            ).fetchall()
+        return [str(row["submission_id"]) for row in rows]
+
     def record_page_view(self) -> None:
         """Count one submit-page view at the price currently on screen."""
         price = self.current_price()

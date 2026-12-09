@@ -38,13 +38,20 @@ class ProbeRejected(Exception):
 
 
 def probe_file(path: Path, settings: PublicSettings) -> ProbeFacts:
-    """Run ffprobe and interpret the result. Failures stay public-safe."""
+    """Run ffprobe and interpret the result. Failures stay public-safe.
+
+    Protocol discovery is restricted to local ``file`` (plus ``crypto`` for
+    encrypted containers). Network/protocol probing stays outside the public
+    worker trust boundary; application container checks still run afterward.
+    """
     try:
         completed = subprocess.run(
             [
                 "ffprobe",
                 "-v",
                 "error",
+                "-proto_whitelist",
+                "file,crypto",
                 "-show_format",
                 "-show_streams",
                 "-of",

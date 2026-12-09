@@ -124,6 +124,17 @@ class HashingReader:
         return self._digest.hexdigest()
 
 
+def _write_all(fd: int, body: bytes) -> None:
+    """Write every byte. A short write that makes no progress is a failure."""
+    view = memoryview(body)
+    total = 0
+    while total < len(view):
+        wrote = os.write(fd, view[total:])
+        if wrote == 0:
+            raise OSError("storage put failed (short write)")
+        total += wrote
+
+
 def _check_sent(reader: HashingReader, digest: str, size: int) -> None:
     if reader.hexdigest() != digest or reader.size_bytes != size:
         raise OSError("storage put failed (checksum)")
@@ -281,6 +292,14 @@ class LocalStorage:
             return None
         return payload
 
+    def upload_grant(self, grant_id: str) -> dict[str, object] | None:
+        """Live PUT grant payload, or None when missing/expired.
+
+        Used by the local ``/api/dev-upload`` route to bound the body read to the
+        already-authorized ``size_bytes`` without opening an unbounded buffer.
+        """
+        return self._grant(grant_id)
+
     def write_grant(self, grant_id: str, body: bytes) -> str:
         """Store bytes for a live grant. Returns the object key.
 
@@ -293,13 +312,36 @@ class LocalStorage:
             raise ValueError("upload too large")
         key = str(grant["object_key"])
         attempt = grant.get("attempt")
-        path = self._path(key)
-        if attempt and path is not None and path.is_file():
-            raise ObjectExists(key)
+        if attempt:
+            return self._store_attempt(key, str(attempt), body)
         self._write(key, body)
-        if attempt and path is not None:
-            _attempt_sidecar(path).write_text(f"{attempt}\n", encoding="utf-8")
         return key
+
+    def _store_attempt(self, key: str, attempt: str, body: bytes) -> str:
+        """Create the object once and stamp it with ``attempt``."""
+        try:
+            path = self._create_exclusive(key, body)
+        except FileExistsError as exc:
+            raise ObjectExists(key) from exc
+        _attempt_sidecar(path).write_text(f"{attempt}\n", encoding="utf-8")
+        return key
+
+    def _create_exclusive(self, key: str, body: bytes) -> Path:
+        """Create ``key`` only when it is absent."""
+        path = self._path(key)
+        if path is None:
+            raise ValueError("invalid object key")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
+        fd = os.open(path, flags, 0o644)
+        try:
+            _write_all(fd, body)
+        except Exception:
+            os.close(fd)
+            path.unlink(missing_ok=True)
+            raise
+        os.close(fd)
+        return path
 
     def head(self, key: str) -> ObjectStat | None:
         """Return the stored size, or None when the object is absent."""

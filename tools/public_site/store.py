@@ -19,6 +19,7 @@ _HASH = re.compile(r"^[0-9a-f]{64}$")
 UNFINISHED = frozenset({"received", "validating", "queued", "processing"})
 IN_FLIGHT = frozenset({"validating", "processing"})
 _CLAIM_LOCK = threading.Lock()
+_CAPACITY_LOCK = threading.Lock()
 _RECORD_LOCKS: dict[str, threading.RLock] = {}
 _RECORD_LOCKS_GUARD = threading.Lock()
 
@@ -88,7 +89,7 @@ class PublicStore:
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        for name in ("submissions", "videos", "by_token"):
+        for name in ("submissions", "videos", "by_token", "by_share_token"):
             (root / name).mkdir(parents=True, exist_ok=True)
 
     def save_submission(self, submission: Submission) -> None:
@@ -127,7 +128,18 @@ class PublicStore:
         _require_id(submission_id)
         if not _HASH.fullmatch(token_hash):
             raise ValueError("invalid token hash")
-        (self.root / "by_token" / token_hash).write_text(submission_id + "\n", encoding="utf-8")
+        (self.root / "by_token" / token_hash).write_text(
+            submission_id + "\n", encoding="utf-8"
+        )
+
+    def remember_share_token(self, submission_id: str, token_hash: str) -> None:
+        """Point a read-only share token hash at a submission id."""
+        _require_id(submission_id)
+        if not _HASH.fullmatch(token_hash):
+            raise ValueError("invalid token hash")
+        (self.root / "by_share_token" / token_hash).write_text(
+            submission_id + "\n", encoding="utf-8"
+        )
 
     def get(self, submission_id: str) -> Submission | None:
         """Load a submission by id, or None when the id is unknown."""
@@ -156,17 +168,31 @@ class PublicStore:
             return None
         return self.get(pointer.read_text(encoding="utf-8").strip())
 
+    def get_by_share_hash(self, token_hash: str) -> Submission | None:
+        """Resolve a read-only share token hash to a submission."""
+        if not _HASH.fullmatch(token_hash):
+            return None
+        pointer = self.root / "by_share_token" / token_hash
+        if not pointer.is_file():
+            return None
+        return self.get(pointer.read_text(encoding="utf-8").strip())
+
     def list_submissions(self) -> list[Submission]:
         """Every internal submission record. Not exposed by the API."""
         records: list[Submission] = []
         for path in sorted((self.root / "submissions").glob("*.json")):
-            records.append(Submission.model_validate_json(path.read_text(encoding="utf-8")))
+            records.append(
+                Submission.model_validate_json(path.read_text(encoding="utf-8"))
+            )
         return records
 
     def unfinished_count(self) -> int:
         """Submissions that still occupy a queue slot."""
-        return sum(1 for item in self.list_submissions()
-                   if item.status in UNFINISHED and item.input_type == "video")
+        return sum(
+            1
+            for item in self.list_submissions()
+            if item.status in UNFINISHED and item.input_type == "video"
+        )
 
     def count_status(self, status: str) -> int:
         """How many submissions currently have ``status``."""
@@ -197,7 +223,9 @@ class PublicStore:
                     return claimed
         return None
 
-    def _claim_one(self, submission_id: str, worker_id: str, now: str) -> Submission | None:
+    def _claim_one(
+        self, submission_id: str, worker_id: str, now: str
+    ) -> Submission | None:
         """Own one record only if it is still queued after reloading it."""
         won: list[bool] = []
 
@@ -227,8 +255,23 @@ class PublicStore:
             yield
 
     @contextmanager
+    def capacity_guard(self) -> Iterator[None]:
+        """Serialize queue-capacity check with the reservation write."""
+        with _CAPACITY_LOCK, self._capacity_file_lock():
+            yield
+
+    @contextmanager
     def _claim_file_lock(self) -> Iterator[None]:
         with (self.root / ".claim.lock").open("a") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle, fcntl.LOCK_UN)
+
+    @contextmanager
+    def _capacity_file_lock(self) -> Iterator[None]:
+        with (self.root / ".capacity.lock").open("a") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX)
             try:
                 yield
@@ -312,8 +355,18 @@ class PublicStore:
         return {str(key): [str(item) for item in value] for key, value in payload.items()}
 
     def write_rate(self, payload: dict[str, list[str]]) -> None:
-        """Replace the rate-limit file. Values are timestamps, keys are hashes."""
-        self.rate_path().write_text(
+        """Replace the rate-limit file atomically. Values are timestamps, keys are hashes.
+
+        The temporary inode is forced to mode ``0o600`` before ``os.replace`` so
+        the published file does not inherit a looser umask. Ownership follows the
+        writing process (same uid/gid as the prior file under normal deployment).
+        """
+        path = self.rate_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, path)

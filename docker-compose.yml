@@ -1,3 +1,7 @@
+# Local Compose only. Production must set a non-default PUBLIC_DB_PASSWORD,
+# keep the DB loopback-or-private, and use a least-privilege runtime role
+# separate from migrations. Edge (textroute_web) must enforce small JSON/webhook
+# body budgets; large media must not transit the app.
 services:
   db:
     image: postgres:16
@@ -24,10 +28,16 @@ services:
       args:
         GIT_SHA: ${GIT_SHA:-}
     container_name: s3-coaching-web
+    # Match production Order 2 hardening (host compose); image still lacks USER.
+    user: "10001:10001"
+    mem_limit: 1536m
+    cpus: 1.5
+    pids_limit: 512
     restart: unless-stopped
     env_file: [.env]
-    environment:
-      PUBLIC_DATABASE_URL: postgresql://coach:${PUBLIC_DB_PASSWORD:-coach}@db:5432/coach
+    # Database URLs come from .env only (do not hardcode coach here).
+    # Runtime: PUBLIC_DATABASE_URL → coach_app
+    # DDL: PUBLIC_MIGRATE_DATABASE_URL → coach_migrator (optional; legacy = runtime)
     depends_on:
       db:
         condition: service_healthy

@@ -1,4 +1,4 @@
-"""Checks that a stored review-code recording is the one that was verified.
+"""Checks that a stored recording is the one that was verified.
 
 Intake admission and the worker use these before analysis. They read storage
 and local files only; they do not capture, upload or analyze video.
