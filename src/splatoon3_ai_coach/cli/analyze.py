@@ -6,6 +6,7 @@ import typer
 from rich.console import Console
 
 from splatoon3_ai_coach.analysis.pipeline import (
+    GAME_FLOW_JSON_FILENAME,
     SCENARIO_CONTEXTS_JSON_FILENAME,
     SCENARIOS_JSON_FILENAME,
     run_analysis,
@@ -76,5 +77,6 @@ def analyze(
         f"{timing_line}"
         f"Vision manifest: {out / VISION_MANIFEST_FILENAME}\n"
         f"Scenarios: {out / SCENARIOS_JSON_FILENAME}\n"
-        f"Scenario contexts: {out / SCENARIO_CONTEXTS_JSON_FILENAME}"
+        f"Scenario contexts: {out / SCENARIO_CONTEXTS_JSON_FILENAME}\n"
+        f"Game Flow: {out / GAME_FLOW_JSON_FILENAME}"
     )

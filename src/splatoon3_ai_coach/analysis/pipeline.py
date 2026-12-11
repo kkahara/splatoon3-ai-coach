@@ -6,6 +6,11 @@ from typing import Any
 
 from loguru import logger
 
+from splatoon3_ai_coach.analysis.game_flow.build import (
+    GameFlowSources,
+    build_game_flow,
+    serialize_game_flow,
+)
 from splatoon3_ai_coach.analysis.map_coverage import MapOverlaySample
 from splatoon3_ai_coach.analysis.match_bounds import before_match_end, match_end_time
 from splatoon3_ai_coach.analysis.scenario_context import (
@@ -35,6 +40,7 @@ from splatoon3_ai_coach.vision.models import (
     GameEvent,
     GameStateSnapshot,
     MapOverlayReading,
+    MatchIntroReading,
     SpecialGaugeReading,
     VisionFrameResult,
     VisionManifest,
@@ -44,6 +50,7 @@ from splatoon3_ai_coach.vision.pipeline import refuse_vision_manifest, run_visio
 SCENARIOS_JSON_FILENAME = "scenarios.json"
 SCENARIOS_TXT_FILENAME = "scenarios.txt"
 SCENARIO_CONTEXTS_JSON_FILENAME = "scenario_contexts.json"
+GAME_FLOW_JSON_FILENAME = "game_flow.json"
 
 
 def run_analysis(
@@ -80,9 +87,10 @@ def run_analysis(
 def refuse_analysis(analysis_dir: Path, config: AppConfig) -> VisionManifest:
     """Re-fuse an existing analysis from its stored readings, then rebuild scenarios.
 
-    Rewrites the vision manifest's snapshots and events, scenarios and
-    scenario contexts in place. Map ink and match identity files are reused.
-    The analysis language recorded in the manifest overrides ``config``.
+    Rewrites the vision manifest's snapshots and events, scenarios, and
+    scenario contexts in place, and regenerates ``game_flow.json``. Map ink
+    and match identity files are reused. The analysis language recorded in
+    the manifest overrides ``config``.
     """
     manifest = load_vision_manifest(analysis_dir)
     config = config.model_copy(deep=True)
@@ -118,7 +126,10 @@ def write_scenarios(
         format_scenario_timeline(events, scenarios),
         encoding="utf-8",
     )
-    _write_scenario_contexts(events, scenarios, config, output_dir, manifest=manifest)
+    contexts = _write_scenario_contexts(
+        events, scenarios, config, output_dir, manifest=manifest
+    )
+    _write_game_flow(scenarios, contexts, output_dir, manifest=manifest)
     logger.info(
         "Wrote {} scenarios to {} and {}",
         len(scenarios),
@@ -126,6 +137,90 @@ def write_scenarios(
         text_path,
     )
     return scenarios
+
+
+def _write_game_flow(
+    scenarios: list[Scenario],
+    contexts: list[ScenarioContext],
+    analysis_dir: Path,
+    *,
+    manifest: VisionManifest | None = None,
+) -> Path | None:
+    """Persist Game Flow from stored analysis evidence; never synthesize inputs."""
+    raw_manifest = (
+        None
+        if manifest is not None
+        else _read_json_object(analysis_dir / "vision_manifest.json")
+    )
+    analysis_data = raw_manifest.get("analysis") if raw_manifest else None
+    analysis_id = (
+        manifest.analysis.analysis_id
+        if manifest is not None
+        else analysis_data.get("analysis_id")
+        if isinstance(analysis_data, dict)
+        else None
+    )
+    if not isinstance(analysis_id, str) or not analysis_id:
+        logger.warning(
+            "Skipping Game Flow write in {}: stored analysis_id is unavailable",
+            analysis_dir,
+        )
+        return None
+
+    if manifest is not None:
+        snapshots = list(manifest.state_snapshots)
+        stored_events = list(manifest.game_events)
+        frames = list(manifest.frame_results)
+    else:
+        raw = raw_manifest or {}
+        snapshots = [
+            GameStateSnapshot.model_validate(item)
+            for item in (raw.get("state_snapshots") or [])
+            if isinstance(item, dict)
+        ]
+        stored_events = [
+            GameEvent.model_validate(item)
+            for item in (raw.get("game_events") or [])
+            if isinstance(item, dict)
+        ]
+        frames = [
+            VisionFrameResult.model_validate(item)
+            for item in (raw.get("frame_results") or [])
+            if isinstance(item, dict)
+        ]
+
+    identity = _read_json_object(analysis_dir / "match_identity.json")
+    intro = (
+        MatchIntroReading(
+            stage_id=identity.get("stage_id"),
+            battle_mode_id=identity.get("battle_mode_id"),
+        )
+        if identity is not None
+        else None
+    )
+    death_end_reasons = {
+        context.scenario_id: context.death_episode.end_reason
+        for context in contexts
+        if context.death_episode is not None
+        and context.death_episode.end_reason is not None
+    }
+    flow = build_game_flow(
+        GameFlowSources(
+            analysis_id=analysis_id,
+            snapshots=snapshots,
+            events=stored_events,
+            scenarios=scenarios,
+            intro=intro,
+            roster_points=None,
+            special_readings=extract_special_readings(frames),
+            progress_observations=(),
+            death_end_reasons=death_end_reasons,
+        )
+    )
+    path = analysis_dir / GAME_FLOW_JSON_FILENAME
+    path.write_text(serialize_game_flow(flow) + "\n", encoding="utf-8")
+    logger.info("Wrote Game Flow to {}", path)
+    return path
 
 
 def _write_scenario_contexts(
