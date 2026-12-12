@@ -11,6 +11,10 @@ from typing import Any
 from pydantic import ValidationError
 
 from splatoon3_ai_coach.analysis.game_flow.models import GameFlow
+from splatoon3_ai_coach.coach.knowledge_pack import (
+    KnowledgePackError,
+    select_knowledge,
+)
 from splatoon3_ai_coach.coach.match_context import (
     CONTEXT_SCHEMA_VERSION,
     PROMPT_VERSION,
@@ -161,11 +165,15 @@ def _scenario_projection(raw: dict[str, Any], scenario_id: str) -> dict[str, Any
     }
 
 
-def build_match_coaching_context(analysis_dir: Path) -> MatchCoachingContext:
-    """Build the M4A context from ``game_flow.json`` and scenario contexts.
+def build_match_coaching_context(
+    analysis_dir: Path,
+    *,
+    knowledge_pack: Path | None = None,
+) -> MatchCoachingContext:
+    """Build the match context from stored analysis and the Rainmaker pack.
 
-    No detector, fusion, LLM, knowledge discovery, or scenario recomputation is
-    performed here.
+    No detector, fusion, LLM call, or scenario recomputation is performed here.
+    A missing default knowledge pack selects no entries.
     """
     analysis_dir = Path(analysis_dir)
     flow_path = analysis_dir / GAME_FLOW_FILENAME
@@ -380,11 +388,18 @@ def build_match_coaching_context(analysis_dir: Path) -> MatchCoachingContext:
             "note": "Match result is not present in the source artifacts.",
         },
         {"code": "phases_unavailable", "note": "Game Flow phases are empty."},
-        {
-            "code": "knowledge_pack_empty",
-            "note": "No accepted knowledge pack is selected in M4A.",
-        },
     ]
+    try:
+        knowledge, knowledge_pack_sha256 = select_knowledge(mode, knowledge_pack)
+    except KnowledgePackError as exc:
+        raise MatchContextBuildError(str(exc)) from exc
+    if not knowledge:
+        limitations.append(
+            {
+                "code": "knowledge_pack_empty",
+                "note": "No accepted knowledge entry was selected.",
+            }
+        )
     if all(row.coaching_allowed is None for row in flow.availability):
         limitations.append(
             {
@@ -438,7 +453,7 @@ def build_match_coaching_context(analysis_dir: Path) -> MatchCoachingContext:
         battle_mode_id=mode,
         stage_id=flow.match.stage_id,
         game_flow_sha256=hashlib.sha256(flow_bytes).hexdigest(),
-        knowledge_pack_sha256=None,
+        knowledge_pack_sha256=knowledge_pack_sha256,
         prompt_version=PROMPT_VERSION,
         match=flow.match.model_dump(mode="json", exclude_none=False),
         availability=availability,
@@ -447,7 +462,7 @@ def build_match_coaching_context(analysis_dir: Path) -> MatchCoachingContext:
         situations=situations,
         scenarios=scenario_records,
         evidence=evidence,
-        knowledge=[],
+        knowledge=knowledge,
         limitations=limitations,
     )
     return context

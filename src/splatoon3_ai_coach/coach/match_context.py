@@ -46,6 +46,25 @@ class EvidenceRef(BaseModel):
         return self
 
 
+class KnowledgeRef(BaseModel):
+    """Accepted coaching principle selected for this match.
+
+    Contributor identity is not included.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    title: str
+    mode: str
+    principle: str
+    situation: str
+    sequence_or_transition: str
+    evidence_kinds: list[str]
+    evidence_needed_to_apply: str
+    cannot_be_concluded: str
+
+
 class ContextLimitation(BaseModel):
     """Closed-vocabulary factual limitation attached to the context."""
 
@@ -84,5 +103,5 @@ class MatchCoachingContext(BaseModel):
     situations: list[dict[str, Any]] = Field(default_factory=list)
     scenarios: list[dict[str, Any]] = Field(default_factory=list)
     evidence: list[EvidenceRef] = Field(default_factory=list)
-    knowledge: list[dict[str, Any]] = Field(default_factory=list)
+    knowledge: list[KnowledgeRef] = Field(default_factory=list)
     limitations: list[ContextLimitation] = Field(default_factory=list)
