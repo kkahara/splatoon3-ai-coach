@@ -27,6 +27,11 @@ _TRANSLATION_PROMPTS = {
 }
 
 
+def load_match_system_prompt() -> str:
+    """Return the whole-match system prompt named by ``PROMPT_VERSION``."""
+    return _read("coach_match_system.txt")
+
+
 def load_translation_prompt(locale: str) -> str:
     """Return the localization system prompt for a supported display locale."""
     name = _TRANSLATION_PROMPTS.get(locale)
