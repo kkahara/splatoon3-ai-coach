@@ -1,0 +1,47 @@
+{
+  "report_schema_version": "m4d-1",
+  "match_summary": "The match began with a short early numbers advantage, then settled into repeated even-number engagements. Your first documented death occurred with 4:50 remaining, followed by periods where your team was down a player before returning to fuller strength. Mid-match, the roster repeatedly swung between advantages and disadvantages, while several engagement events were recorded. In the later portion, deaths at 3:45, 3:29, 2:26, and 1:47 were followed by respawn or active-again sequences, but the roster also reached disadvantage states including 2v3, 2v4, and 1v4. The match result and objective progress are unavailable, so this assessment cannot determine the winner or explain the final outcome.",
+  "key_moments": [
+    {
+      "text": "The first major disruption was your death with 4:50 remaining while the numbers were even; the recorded roster then showed 3v4 and 3v3 before later returning to 4v4.",
+      "role": "interpretation",
+      "evidence_aliases": ["E37", "E42", "E44", "E70"]
+    },
+    {
+      "text": "A strong mid-match advantage window appeared after the engagement at 4:28: the roster moved to 4v3, later reached 3v1, and then returned to fuller strength.",
+      "role": "interpretation",
+      "evidence_aliases": ["E80", "E83", "E148", "E177"]
+    },
+    {
+      "text": "The late sequence became much more fragile: after a death around 1:47, the roster reached 1v4, and later records still showed severe disadvantage states before the available footage ended.",
+      "role": "interpretation",
+      "evidence_aliases": ["E447", "E452", "E466", "E476"]
+    }
+  ],
+  "strengths": [
+    {
+      "text": "You consistently returned to active play after each documented death: the recorded recovery sequences show active-again transitions after the deaths at 4:50, 3:45, 3:29, 2:26, and 1:47.",
+      "role": "observation",
+      "evidence_aliases": ["E40", "E194", "E253", "E376", "E450"]
+    },
+    {
+      "text": "The match record includes several engagement periods where your team later held a numbers advantage, including the sequences following the engagements at 4:28, 4:05, and 3:59.",
+      "role": "observation",
+      "evidence_aliases": ["E81", "E83", "E145", "E148", "E163", "E168"]
+    }
+  ],
+  "improvement_opportunity": {
+    "text": "Primary opportunity: protect your life more carefully when low ink is present. Multiple documented deaths occurred alongside low-ink evidence, including the first death and later deaths around 3:45, 3:29, 2:26, and 1:47; next time, treat low ink as a signal to stop forcing the current engagement and reset before re-entering.",
+    "role": "interpretation",
+    "evidence_aliases": ["E37", "E156", "E190", "E250", "E373", "E447"]
+  },
+  "supporting_evidence": ["E37", "E40", "E42", "E44", "E80", "E83", "E148", "E190", "E250", "E373", "E447", "E450", "E452", "E466", "E476"],
+  "next_match_advice": [
+    "When the low-ink indicator appears, stop taking an extended fight unless the opening is immediate; spend the next moment recovering ink and re-entering with a full resource.",
+    "After a death, use the documented respawn window to reassess the roster before committing again, especially when the team is already down a player."
+  ],
+  "knowledge_ids": [],
+  "knowledge_grounding": "none",
+  "limitations": ["match_result_unavailable", "phases_unavailable", "knowledge_pack_empty", "coaching_allowed_unset", "progress_not_supplied", "track_not_authorized", "map_ink_not_in_context", "domain_end_unobserved"],
+  "lens": "holistic"
+}

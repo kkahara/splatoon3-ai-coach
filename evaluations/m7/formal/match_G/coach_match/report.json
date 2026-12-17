@@ -1,0 +1,48 @@
+{
+  "report_schema_version": "m4d-1",
+  "match_summary": "The match developed into repeated player-count swings rather than a stable advantage. Early on, the team moved from even numbers to disadvantage, reaching 3v4 and then 2v4 before your first recorded death with 4:31 remaining. After respawning, the numbers briefly stabilized and later swung in your team's favor, including a 4v3 state with 4:15 remaining and further advantages around 3:38 to 3:36. The middle of the match continued to alternate between even, disadvantage, and advantage states. Late in the recorded sequence, your team again reached advantage states, but further deaths occurred with 1:06 and 0:46 remaining, followed by another disadvantage and a final recorded 2v4 state with 0:24 remaining. The match result and objective progress are unavailable, so this assessment cannot determine the winner or whether any particular death decided the match.",
+  "key_moments": [
+    {
+      "text": "The opening contest became a meaningful disadvantage quickly: the roster shifted from 4v4 to 3v4 and then 2v4, followed by your death with 4:31 remaining. This established an early period in which surviving and avoiding further isolation were especially important.",
+      "role": "interpretation",
+      "evidence_aliases": ["E26", "E27", "E38", "E39", "E41"]
+    },
+    {
+      "text": "The match did not remain one-sided. After the early disadvantage, the recorded numbers repeatedly recovered to even or favorable states, including 4v3 with 4:15 remaining, advantage around 3:38, and 4v2 around 3:36.",
+      "role": "interpretation",
+      "evidence_aliases": ["E78", "E79", "E158", "E159", "E165", "E167"]
+    },
+    {
+      "text": "The late sequence was volatile: your team reached 4v3 with 1:10 remaining, but a death followed, and the recorded numbers later fell to 2v4 with 0:24 remaining. This was a significant late development, although the missing objective and result records prevent attributing the final outcome to it.",
+      "role": "interpretation",
+      "evidence_aliases": ["E402", "E405", "E410", "E417", "E487", "E488"]
+    }
+  ],
+  "strengths": [
+    {
+      "text": "You continued returning to active play after each recorded death, with the recovery sequences showing respawn and active-again transitions rather than an unrecovered interruption.",
+      "role": "observation",
+      "evidence_aliases": ["E44", "E64", "E89", "E174", "E319", "E414", "E443", "E477"]
+    },
+    {
+      "text": "The match records show that your team could regain favorable numbers after disadvantages. Examples include returning to 4v3 with 4:15 remaining, reaching 3v2 with 3:43 remaining, and reaching 4v2 with 3:36 remaining.",
+      "role": "observation",
+      "evidence_aliases": ["E78", "E79", "E142", "E143", "E165", "E167"]
+    }
+  ],
+  "improvement_opportunity": {
+    "text": "Prioritize survival and ink management when the numbers are already against your team. Several of your recorded deaths occurred during or immediately alongside disadvantage states, and the 4:12 death explicitly coincided with low ink. The repeated pattern does not prove that low ink caused every death, but it identifies a concrete situation in which preserving your life is especially valuable.",
+    "role": "interpretation",
+    "evidence_aliases": ["E38", "E39", "E41", "E83", "E84", "E115", "E117", "E171", "E172", "E204", "E205", "E410", "E411", "E440", "E441", "E474", "E475"]
+  },
+  "supporting_evidence": ["E38", "E39", "E41", "E44", "E64", "E78", "E79", "E83", "E84", "E89", "E142", "E143", "E158", "E159", "E165", "E167", "E171", "E172", "E174", "E204", "E205", "E319", "E402", "E405", "E410", "E411", "E414", "E417", "E440", "E441", "E443", "E474", "E475", "E477", "E487", "E488"],
+  "next_match_advice": [
+    "When the roster shows your team is down a player, stop spending ink on low-probability pushes: refill first, take a safer route, and re-enter only when you can contribute without immediately risking another death.",
+    "Use a simple check before committing: if your ink is low or your team is down numbers, disengage and recover rather than forcing the next fight. The goal is to keep your life available until the numbers stabilize.",
+    "After respawning into a disadvantage, treat the first few seconds as a reset: regain ink and look for a controlled engagement instead of immediately repeating the previous contest."
+  ],
+  "knowledge_ids": [],
+  "knowledge_grounding": "none",
+  "limitations": ["match_result_unavailable", "phases_unavailable", "knowledge_pack_empty", "coaching_allowed_unset", "progress_not_supplied", "track_not_authorized", "map_ink_not_in_context", "domain_end_unobserved"],
+  "lens": "holistic"
+}
