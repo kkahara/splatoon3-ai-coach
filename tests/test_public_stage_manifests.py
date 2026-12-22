@@ -5,7 +5,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-
 from public_site.stage_artifacts import ArtifactRef, StageManifest, StageWorkspace
 from public_site.storage import LocalStorage, file_sha256
 

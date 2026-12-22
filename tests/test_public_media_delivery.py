@@ -6,7 +6,7 @@ Only the in-process fake S3 is used; no real R2 is ever contacted.
 from __future__ import annotations
 
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.parse import urlsplit, urlunsplit
@@ -20,6 +20,7 @@ from public_site.accounts import AccountStore
 from public_site.report_store import ReportStore
 from public_site.storage import LocalStorage, file_sha256
 from report_test_helpers import Clock, complete_submission, report_client
+
 from tests.test_public_accounts import _PASSWORD, _mail_link, _token_from
 from tests.test_public_storage import _file
 
@@ -195,10 +196,14 @@ def test_owned_auth_conventions(tmp_path: Path, db_url: str) -> None:
         )
         verify = client.post(
             "/api/auth/verify",
-            json={"token": _token_from(_mail_link(client.app.state.settings.root, "verify"))},
+            json={
+                "token": _token_from(
+                    _mail_link(client.app.state.settings.root, "verify")
+                )
+            },
         )
         assert verify.status_code == 200, verify.text
-        me = client.get("/api/me").json()
+        assert client.get("/api/me").status_code == 200
         user_id = accounts.user_from_session(
             client.cookies.get("s3_session", ""), datetime.now(UTC)
         )

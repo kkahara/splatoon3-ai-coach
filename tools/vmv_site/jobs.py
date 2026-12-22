@@ -413,25 +413,23 @@ def coach_command(
 def resolve_production_llm(
     settings: PlatformSettings,
 ) -> tuple[str, str, Callable[[str, str], str]]:
-    """Same provider resolution coach-prototype uses for a single run."""
-    from splatoon3_ai_coach.coach.llm_client import normalize_coach_provider
+    """Cursor model production coaching uses (``coach.cursor_model``)."""
     from splatoon3_ai_coach.coach.llm_runs import build_llm_runs
     from splatoon3_ai_coach.config import load_config
     from splatoon3_ai_coach.config.settings import CoachSettings
+    from vmv_site.coach_layers import experiment_model
 
+    provider_name, model = experiment_model(settings)
     app_config = load_config(settings.config_path)
-    coach_settings = CoachSettings()
-    provider_name = normalize_coach_provider(
-        coach_settings.llm_provider or app_config.coach.provider
-    )
     runs = build_llm_runs(
         provider_name=provider_name,
         coach_cfg=app_config.coach,
-        settings=coach_settings,
+        settings=CoachSettings(),
         ollama_model=None,
         nvidia_model_override=None,
         also_baseline=False,
         baseline_model_override=None,
+        cursor_model_override=model,
     )
     if not runs:
         raise RuntimeError("no LLM provider configured")

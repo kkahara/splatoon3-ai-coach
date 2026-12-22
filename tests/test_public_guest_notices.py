@@ -412,8 +412,9 @@ def test_failed_notice_claim_can_be_retried(tmp_path: Path) -> None:
 def test_smtp_failure_drops_challenge_without_consuming_cooldown(
     tmp_path: Path, accounts: AccountStore
 ) -> None:
-    from public_site.errors import MAIL_FAILED, RequestRejected
     from types import SimpleNamespace
+
+    from public_site.errors import MAIL_FAILED, RequestRejected
 
     app = _app(tmp_path, accounts)
     client = TestClient(app)
@@ -455,8 +456,9 @@ def test_smtp_failure_drops_challenge_without_consuming_cooldown(
 def test_resend_propagates_smtp_failure_without_false_success(
     tmp_path: Path, accounts: AccountStore
 ) -> None:
-    from public_site.errors import MAIL_FAILED, RequestRejected
     from types import SimpleNamespace
+
+    from public_site.errors import MAIL_FAILED, RequestRejected
 
     app = _app(tmp_path, accounts)
     client = TestClient(app)

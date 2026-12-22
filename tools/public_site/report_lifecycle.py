@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -105,12 +105,16 @@ def cleanup_source_object(
     source_upload_expires_at: datetime | None,
     attempt_lease_until: datetime | None = None,
     grace_seconds: int = UPLOAD_SETTLE_GRACE_SECONDS,
+    retain_until: datetime | None = None,
 ) -> SourceCleanupResult:
     """Delete the source object; settle while a PUT URL may still be live.
 
     Publication availability does not depend on this: ``publication_state`` can
     be ``verified`` while ``source_cleanup_state`` is still ``pending_settle``.
+    ``retain_until`` keeps the object until the source-video retention clock.
     """
+    if retain_until is not None and now < retain_until:
+        return SourceCleanupResult("pending", False, "source_video_retained")
     if not object_key:
         return SourceCleanupResult("not_applicable", True, "no_source_key")
     window_open = upload_window_open(
@@ -476,11 +480,17 @@ def reconcile_verified_cleanup(
     analysis_dir: Path | None,
     clear_analysis_dir: bool,
     now: datetime,
+    media_head: Callable[[str], Any] | None = None,
+    source_retain_until: datetime | None = None,
+    local_hold_reason: str | None = None,
 ) -> CleanupReconcileResult | None:
     """Advance source/local cleanup independently after ``publication_state=verified``.
 
     Fenced: only mutates rows that are still ``verified`` at the caller's
     generation. A stale worker that lost its lease cannot rewrite cleanup.
+    Match stills and clips stay on disk until ``media_head`` confirms each
+    registered object. ``source_retain_until`` holds the upload until the
+    source-video clock. ``local_hold_reason`` keeps the analysis directory.
     """
     report = reports.get(submission_id)
     if report is None or report.publication_state != "verified":
@@ -498,12 +508,22 @@ def reconcile_verified_cleanup(
             now=now,
             source_upload_expires_at=report.source_upload_expires_at,
             attempt_lease_until=None,
+            retain_until=source_retain_until,
         )
         source_state = result.state
 
     local_state = report.local_cleanup_state
     if local_state == "pending" and clear_analysis_dir:
-        if clear_local_analysis(analysis_dir):
+        hold = local_hold_reason or _match_media_hold(
+            reports, submission_id, analysis_dir, media_head
+        )
+        if hold is not None:
+            logger.warning(
+                "keeping local analysis for submission {} because {}",
+                submission_id,
+                hold,
+            )
+        elif clear_local_analysis(analysis_dir):
             local_state = "completed"
 
     completed_at = report.cleanup_completed_at
@@ -532,6 +552,20 @@ def reconcile_verified_cleanup(
         local_cleanup_state=updated.local_cleanup_state,
         cleanup_completed_at=updated.cleanup_completed_at,
     )
+
+
+def _match_media_hold(
+    reports: ReportStore,
+    submission_id: str,
+    analysis_dir: Path | None,
+    media_head: Callable[[str], Any] | None,
+) -> str | None:
+    from public_site.match_media_publish import match_media_cleanup_hold
+
+    assets = (
+        reports.list_active_media_assets(submission_id) if analysis_dir is not None else []
+    )
+    return match_media_cleanup_hold(analysis_dir, assets, media_head)
 
 
 def generation_prefix_empty(

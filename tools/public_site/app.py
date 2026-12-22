@@ -29,10 +29,13 @@ from public_site.errors import (
     WORKER_CAPACITY_UNAVAILABLE,
     RequestRejected,
 )
-from public_site.request_limits import BodyTooLarge, read_limited_body
 from public_site.history import match_identity, moment_count
 from public_site.limits import RateLimiter
 from public_site.localize import Translator, build_translator
+from public_site.match_localize import (
+    MatchBatchTranslator,
+    build_match_batch_translator,
+)
 from public_site.models import DisplayLocale, HistoryItem, PublicConfig, Submission
 from public_site.notices import NoticeSender
 from public_site.payments import PaymentStore
@@ -42,6 +45,7 @@ from public_site.recording_service import RecordingService
 from public_site.recording_store import RecordingStore
 from public_site.report_publisher import build_report_publisher, open_report_storage
 from public_site.report_store import ReportStore
+from public_site.request_limits import BodyTooLarge, read_limited_body
 from public_site.service import (
     LocalMedia,
     MediaAssetKind,
@@ -246,6 +250,7 @@ def create_app(
     start_worker: bool = True,
     accounts: AccountStore | None = None,
     translator: Translator | None = None,
+    batch_translator: MatchBatchTranslator | None = None,
     telemetry: TelemetryStore | None = None,
     payments: PaymentStore | None = None,
     checkout: CheckoutGateway | None = None,
@@ -289,6 +294,10 @@ def create_app(
         checkout = StripeCheckout(settings.stripe_secret_key)
     if translator is None:
         translator = build_translator(settings.config_path, settings.llm_provider)
+    if batch_translator is None and settings.match_translation_batch:
+        batch_translator = build_match_batch_translator(
+            settings.config_path, settings.llm_provider
+        )
     service = SubmissionService(
         settings,
         store,
@@ -297,6 +306,7 @@ def create_app(
         probe=probe,
         accounts=accounts,
         translator=translator,
+        batch_translator=batch_translator,
         telemetry=telemetry,
         payments=payments,
         checkout=checkout,
@@ -1311,6 +1321,11 @@ def _history_items(
                 display_status=statuses[submission.id],
                 display_name=submission.display_name,
                 outcome=submission.outcome,
+                coaching_pipeline=(
+                    "match_v2"
+                    if submission.coaching_pipeline == "match_v2"
+                    else "unit_v1"
+                ),
                 battle_mode_id=mode_id,
                 stage_id=stage_id,
                 moment_count=moments,

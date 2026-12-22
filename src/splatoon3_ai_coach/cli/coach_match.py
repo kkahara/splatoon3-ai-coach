@@ -15,7 +15,10 @@ from splatoon3_ai_coach.coach.match_shadow import (
     run_coach_match,
 )
 from splatoon3_ai_coach.config import load_config
-from splatoon3_ai_coach.config.paths import resolve_config_path
+from splatoon3_ai_coach.config.paths import (
+    default_local_diagnostic_root,
+    resolve_config_path,
+)
 from splatoon3_ai_coach.config.settings import CoachSettings
 from splatoon3_ai_coach.exceptions import ConfigError, S3CoachError
 
@@ -29,7 +32,8 @@ def resolve_match_provider(
     model: str | None,
     nvidia_model: str | None,
     cursor_model: str | None,
-) -> tuple[LLMProvider, str]:
+    openai_model: str | None,
+) -> tuple[LLMProvider, str, str]:
     """Build the one provider ``--call-llm`` uses. Tests replace this function."""
     app_config = load_config(resolve_config_path(config))
     settings = CoachSettings()
@@ -45,10 +49,11 @@ def resolve_match_provider(
         also_baseline=False,
         baseline_model_override=None,
         cursor_model_override=cursor_model,
+        openai_model_override=openai_model,
     )
     if len(runs) != 1:
         raise ConfigError("coach-match uses one provider")
-    return runs[0].provider, runs[0].label
+    return runs[0].provider, runs[0].label, provider_name
 
 
 def coach_match(
@@ -70,7 +75,7 @@ def coach_match(
     provider: str | None = typer.Option(
         None,
         "--provider",
-        help="LLM backend: ollama (default), nvidia, or cursor.",
+        help="LLM backend: ollama (default), nvidia, cursor, or openai.",
     ),
     model: str | None = typer.Option(
         None, "--model", help="Primary Ollama model (default from config)."
@@ -85,24 +90,47 @@ def coach_match(
         "--cursor-model",
         help="Cursor model id when --provider cursor (default from config).",
     ),
+    openai_model: str | None = typer.Option(
+        None,
+        "--openai-model",
+        help="OpenAI model id when --provider openai (default gpt-5.6-luna).",
+    ),
+    local_diagnostics: bool = typer.Option(
+        True,
+        "--local-diagnostics/--no-local-diagnostics",
+        help="Keep Mac-local invalid-report diagnostics. Public-site runs disable this.",
+    ),
 ) -> None:
     """Write coach_match/context.json. Call the provider only with --call-llm."""
     try:
+        app_config = load_config(resolve_config_path(config))
         chosen_provider = None
         chosen_model = None
+        provider_name = None
         if call_llm:
-            chosen_provider, chosen_model = resolve_match_provider(
+            chosen_provider, chosen_model, provider_name = resolve_match_provider(
                 config=config,
                 provider=provider,
                 model=model,
                 nvidia_model=nvidia_model,
                 cursor_model=cursor_model,
+                openai_model=openai_model,
             )
+        diagnostic_root = (
+            default_local_diagnostic_root() if local_diagnostics else None
+        )
         record = run_coach_match(
             analysis_dir,
             call_llm=call_llm,
             provider=chosen_provider,
+            provider_name=provider_name,
             model=chosen_model,
+            min_usable_confidence=app_config.vision.timer.min_usable_confidence,
+            game_clock_max_lookup_gap_seconds=(
+                app_config.coach.game_clock_max_lookup_gap_seconds
+            ),
+            payload_format=app_config.coach.payload_format,
+            diagnostic_root=diagnostic_root,
         )
     except (
         ConfigError,

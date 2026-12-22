@@ -27,16 +27,22 @@ from public_site.errors import (
     INTERRUPTED,
     REVIEW_CODE_INTERRUPTED,
 )
+from public_site.evidence_retention import RetentionRecord, SourceVideoSeal
 from public_site.frames import extract_frames
 from public_site.models import (
     EMPTY_COACHING_OUTCOMES,
     SUCCESSFUL_COACHING_OUTCOMES,
     CoachingOutcome,
+    CoachingPipeline,
     Submission,
 )
 from public_site.recording_publish import MISMATCH, downloaded_matches
 from public_site.service import SubmissionService, _remove_tree
-from public_site.settings import PublicSettings
+from public_site.settings import (
+    COACH_PIPELINES,
+    DEFAULT_COACH_PIPELINE,
+    PublicSettings,
+)
 from public_site.store import PublicStore, copy_lifecycle, utc_now
 from public_site.telemetry import CoachingOutcome as TelemetryOutcome
 from public_site.telemetry import (
@@ -57,6 +63,12 @@ from splatoon3_ai_coach.coach.artifacts import (
     load_required_assessment,
     read_coaching_index,
     read_prototype_index,
+)
+from splatoon3_ai_coach.coach.match_shadow import (
+    COACH_MATCH_DIRNAME,
+    EXECUTION_FILENAME,
+    REPORT_FILENAME,
+    MatchExecutionRecord,
 )
 from splatoon3_ai_coach.media.vision_manifest import VISION_MANIFEST_FILENAME
 
@@ -118,7 +130,7 @@ def coach_argv(
     subcommand: str,
     extra: list[str] | None = None,
 ) -> list[str]:
-    """Arguments for coach-inputs or coach-prototype."""
+    """Arguments for one coaching subcommand, including its config path."""
     return [
         *cli_launch(),
         subcommand,
@@ -135,6 +147,20 @@ def prototype_extra(settings: PublicSettings) -> list[str]:
     if settings.llm_provider:
         extra.extend(["--provider", settings.llm_provider])
     return extra
+
+
+def match_coach_extra(settings: PublicSettings) -> list[str]:
+    """coach-match flags. Public-site runs never write local diagnostic files."""
+    extra = prototype_extra(settings)
+    extra.append("--no-local-diagnostics")
+    return extra
+
+
+def pin_coach_pipeline(value: str | None) -> CoachingPipeline:
+    """Normalize a deployment coaching path; unknown values fail closed to unit_v1."""
+    if value in COACH_PIPELINES:
+        return value  # type: ignore[return-value]
+    return DEFAULT_COACH_PIPELINE
 
 
 def subprocess_run(argv: list[str], *, timeout: float) -> int:
@@ -441,6 +467,8 @@ class PublicWorker:
             return
         analysis.mkdir(parents=True, exist_ok=True)
         submission.analysis_dir = str(analysis)
+        # Pin once per execution before any coaching branch. Requeue clears it.
+        submission.coaching_pipeline = pin_coach_pipeline(self.settings.coach_pipeline)
         self._save(submission)
         dest = analysis / Path(video.object_key).name
         try:
@@ -512,6 +540,9 @@ class PublicWorker:
         submission.step = "coaching"
         submission.updated_at = utc_now()
         self._save(submission)
+        if submission.coaching_pipeline == "match_v2":
+            self._run_match_pipeline(submission, analysis, video, game_language)
+            return
         inputs = coach_argv(self.settings, analysis, "coach-inputs")
         code = self._stage(submission, Stage.COACH_INPUTS, inputs)
         if code == NO_COACHING_UNITS_EXIT_CODE:
@@ -572,6 +603,288 @@ class PublicWorker:
         self._frames(submission, analysis, video)
         self._capture_trace(submission, analysis)
         self._complete(submission, "coached", game_language)
+
+    def _run_match_pipeline(
+        self,
+        submission: Submission,
+        analysis: Path,
+        video: Path,
+        game_language: GameLanguage,
+    ) -> None:
+        """Run one ``coach-match --call-llm`` and accept only that call's record."""
+        code = self._stage(
+            submission,
+            Stage.COACH_MATCH,
+            coach_argv(
+                self.settings,
+                analysis,
+                "coach-match",
+                match_coach_extra(self.settings),
+            ),
+        )
+        if code:
+            self._fail(submission, COACHING_FAILED, stage=Stage.COACH_MATCH)
+            return
+        diagnostic = _match_execution_diagnostic(analysis)
+        if diagnostic is not None:
+            self._fail(
+                submission,
+                COACHING_FAILED,
+                stage=Stage.COACH_MATCH,
+                diagnostic=diagnostic,
+            )
+            return
+        self._capture_trace(submission, analysis)
+        self._match_frames(submission, analysis, video)
+        self._capture_trace(submission, analysis)
+        self._complete_match(submission, game_language)
+
+    def _match_frames(
+        self, submission: Submission, analysis: Path, video: Path
+    ) -> None:
+        """Extract match key-moment stills/clips before source release."""
+        from public_site.match_media import extract_match_media
+
+        started = perf_counter()
+        if self.telemetry is not None:
+            best_effort(
+                "frames_started",
+                self.telemetry.stage_started,
+                submission.id,
+                Stage.FRAMES,
+            )
+        exit_code = 0
+        try:
+            extract_match_media(analysis, video, submission_id=submission.id)
+        except Exception:
+            exit_code = 1
+            logger.exception(
+                "match frame extract failed for submission {}", submission.id
+            )
+        finally:
+            seconds = perf_counter() - started
+            self._stage_seconds.setdefault(submission.id, {})[Stage.FRAMES.value] = (
+                seconds
+            )
+            if self.telemetry is not None:
+                best_effort(
+                    "frames_finished",
+                    self.telemetry.stage_finished,
+                    submission.id,
+                    Stage.FRAMES,
+                    exit_code=exit_code,
+                    seconds=seconds,
+                )
+
+    def _complete_match(
+        self, submission: Submission, game_language: GameLanguage
+    ) -> None:
+        """Finish a validated match report without v1 moment publication.
+
+        When ``ReportStore`` is configured, PostgreSQL must verify the match
+        envelope before ``complete``. Media-only R2 assets are registered after
+        the text commit when a report writer is available. Local/dev without a
+        report store keeps ``coach_match/report.json`` as the report source.
+        Never uses the v1 ``publish_now`` / R2 bundle path.
+        """
+        if self.service.report_store is not None:
+            if not self._persist_match_report(submission):
+                return
+            self._publish_match_media(submission)
+        submission.outcome = "coached"
+        submission.step = "ready"
+        submission.error = None
+        submission.updated_at = utc_now()
+        self._save(submission)
+        submission.status = "complete"
+        submission.updated_at = utc_now()
+        self._save(submission)
+        if self.telemetry is not None:
+            best_effort(
+                "completed",
+                self.telemetry.completed,
+                submission.id,
+                game_language=game_language,
+                outcome=TelemetryOutcome.COACHED,
+            )
+        self.service.note_analysis_completed(submission.id)
+        if submission.input_type == "review_code":
+            self._hand_off_recording(submission)
+        self.service.note_terminal(submission, "ready")
+        self.service.release_source_video(submission)
+        self._stage_seconds.pop(submission.id, None)
+
+    def _publish_match_media(self, submission: Submission) -> None:
+        """Best-effort media-only R2 registration after the match text commit."""
+        from public_site.match_media_publish import publish_match_media
+
+        reports = self.service.reports
+        store = self.service.report_store
+        analysis = self._analysis_dir(submission)
+        if analysis is None:
+            return
+        if store is None or reports is None or reports.writer is None or not reports.bucket:
+            self._record_match_media_gap(submission.id, analysis, 0)
+            return
+        published = store.get(submission.id)
+        if published is None or published.publication_state != "verified":
+            return
+        try:
+            stored = publish_match_media(
+                store,
+                writer=reports.writer,
+                bucket=reports.bucket,
+                published=published,
+                analysis_dir=analysis,
+            )
+        except Exception:
+            logger.exception(
+                "match media publish failed for submission {}", submission.id
+            )
+            return
+        self._record_match_media_gap(submission.id, analysis, stored)
+
+    def _record_match_media_gap(self, submission_id: str, analysis: Path, stored: int) -> None:
+        """Log when indexed stills or clips were not all verified in storage."""
+        from public_site.match_media_publish import required_match_media_count
+
+        required = required_match_media_count(analysis)
+        if required == 0 or stored == required:
+            return
+        logger.error(
+            "match media publication incomplete for submission {} stored={} required={}",
+            submission_id,
+            stored,
+            required,
+        )
+
+    def _persist_match_report(self, submission: Submission) -> bool:
+        """Seal the evidence pack, then commit the match envelope.
+
+        Preservation runs before publication. When the deployment requires it,
+        a pack that cannot be verified fails the job and leaves the report
+        unpublished. The analysis directory stays in place.
+        """
+        analysis = self._analysis_dir(submission)
+        if analysis is None:
+            self._fail(
+                submission,
+                COACHING_FAILED,
+                stage=Stage.COACH_MATCH,
+                diagnostic=Diagnostic.MISSING_ARTIFACT,
+            )
+            return False
+        record = self._seal_match_evidence(submission, analysis)
+        if record is None:
+            return False
+        if not self._commit_match_report(submission, analysis):
+            return False
+        self._mark_evidence_verified(record)
+        return True
+
+    def _seal_match_evidence(
+        self, submission: Submission, analysis: Path
+    ) -> RetentionRecord | None:
+        """Copy and verify the evidence pack. None means the job was failed."""
+        from datetime import UTC, datetime
+
+        from public_site.evidence_retention import (
+            EvidencePreservationError,
+            preserve_match_evidence,
+        )
+        from public_site.retention_policy import retention_policy
+
+        try:
+            return preserve_match_evidence(
+                self.service.settings.root,
+                submission_id=submission.id,
+                analysis_dir=analysis,
+                policy=retention_policy(self.service.settings),
+                now=datetime.now(UTC),
+                source_video=self._source_video_seal(submission.id),
+            )
+        except EvidencePreservationError:
+            logger.warning(
+                "evidence preservation failed for submission {}",
+                submission.id,
+            )
+            self._fail(
+                submission,
+                COACHING_FAILED,
+                stage=Stage.COACH_MATCH,
+                diagnostic=Diagnostic.MISSING_ARTIFACT,
+            )
+            return None
+
+    def _source_video_seal(self, submission_id: str) -> SourceVideoSeal:
+        """Intake hash of the source object while it is still stored."""
+        video = self.store.get_video(submission_id)
+        if video is None or not video.object_key or not video.sha256:
+            return SourceVideoSeal(0, None, False)
+        try:
+            present = self.service.storage.head(video.object_key) is not None
+        except OSError:
+            present = False
+        return SourceVideoSeal(video.size_bytes, video.sha256, present)
+
+    def _mark_evidence_verified(self, record: RetentionRecord) -> None:
+        """Record publication time on the sealed execution."""
+        from datetime import UTC, datetime
+
+        from public_site.evidence_retention import mark_publication_verified
+
+        mark_publication_verified(
+            self.service.settings.root,
+            record.submission_id,
+            record.execution_id,
+            datetime.now(UTC),
+        )
+
+    def _commit_match_report(self, submission: Submission, analysis: Path) -> bool:
+        """Commit the match envelope to PostgreSQL. False leaves the job failed."""
+        from datetime import UTC, datetime
+
+        from public_site.match_report_persist import (
+            MatchPersistError,
+            persist_match_report,
+        )
+        from public_site.report_store import StaleAttemptError
+
+        video = self.store.get_video(submission.id)
+        source_key = None
+        source_expires = None
+        if video is not None:
+            source_key = video.object_key or None
+            if video.upload_expires_at:
+                try:
+                    parsed = datetime.fromisoformat(video.upload_expires_at)
+                except ValueError:
+                    parsed = None
+                if parsed is not None and parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=UTC)
+                source_expires = parsed
+        try:
+            persist_match_report(
+                self.service.report_store,
+                submission=submission,
+                analysis_dir=analysis,
+                source_object_key=source_key,
+                source_upload_expires_at=source_expires,
+                now=datetime.now(UTC),
+            )
+        except (MatchPersistError, StaleAttemptError):
+            logger.exception(
+                "match report durable commit failed for submission {}",
+                submission.id,
+            )
+            self._fail(
+                submission,
+                COACHING_FAILED,
+                stage=Stage.COACH_MATCH,
+                diagnostic=Diagnostic.MISSING_ARTIFACT,
+            )
+            return False
+        return True
 
     def _complete(
         self,
@@ -720,7 +1033,7 @@ class PublicWorker:
             return self.settings.analyze_timeout_seconds
         if stage == Stage.COACH_INPUTS:
             return self.settings.coach_inputs_timeout_seconds
-        if stage == Stage.COACH_PROTOTYPE:
+        if stage in {Stage.COACH_PROTOTYPE, Stage.COACH_MATCH}:
             return self.settings.coach_prototype_timeout_seconds
         raise ValueError(f"no deadline configured for stage {stage.value}")
 
@@ -791,7 +1104,14 @@ class PublicWorker:
         )
         from splatoon3_ai_coach.coach.artifacts import coach_prototype_dir
 
-        top_level = TopLevelTiming(**self._stage_seconds.get(submission_id, {}))
+        measured = self._stage_seconds.get(submission_id, {})
+        top_level = TopLevelTiming(
+            **{
+                name: measured[name]
+                for name in TopLevelTiming.model_fields
+                if name in measured
+            }
+        )
         trace = read_job_trace(analysis, top_level=top_level)
         calls = read_llm_calls(coach_prototype_dir(analysis) / "llm_metrics.jsonl")
         self.telemetry.update_artifacts(
@@ -815,6 +1135,28 @@ class PublicWorker:
             if not worked:
                 self._wake.wait(0.5)
                 self._wake.clear()
+
+
+def _match_execution_diagnostic(analysis: Path) -> Diagnostic | None:
+    """Return why this coach-match call is not a success, or None when it is.
+
+    Success requires a parsed execution record with ``outcome`` ``success`` and
+    ``call_count`` 1, plus ``report.json``. A leftover report is not enough.
+    """
+    directory = analysis / COACH_MATCH_DIRNAME
+    execution_path = directory / EXECUTION_FILENAME
+    report_path = directory / REPORT_FILENAME
+    if not execution_path.is_file() or not report_path.is_file():
+        return Diagnostic.MISSING_ARTIFACT
+    try:
+        record = MatchExecutionRecord.model_validate_json(
+            execution_path.read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return Diagnostic.MISSING_ARTIFACT
+    if record.outcome == "success" and record.call_count == 1:
+        return None
+    return Diagnostic.UNKNOWN
 
 
 def _selected_coaching_units(analysis: Path) -> list[CoachingIndexEntry] | None:

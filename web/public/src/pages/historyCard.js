@@ -72,6 +72,10 @@ function momentText(item, t) {
   if (item.status !== "complete") {
     return "";
   }
+  // Explicit match_v2 only. Null/missing pipeline stays on the unit_v1 path.
+  if (item.coaching_pipeline === "match_v2") {
+    return t("coaching.match_report");
+  }
   const count =
     item.outcome === "no_deaths" || item.outcome === "no_moments" ? 0 : item.moment_count;
   if (count === 0) {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import sys
@@ -16,6 +17,7 @@ from public_site.errors import ANALYSIS_FAILED, INTERRUPTED
 from public_site.media_probe import ProbeFacts
 from public_site.settings import PublicSettings
 from public_site.store import PublicStore
+from public_site.telemetry import Stage
 from public_site.worker import (
     STAGE_TIMEOUT_EXIT_CODE,
     PublicWorker,
@@ -24,6 +26,7 @@ from public_site.worker import (
 )
 
 from splatoon3_ai_coach.config.paths import default_config_path
+from splatoon3_ai_coach.media.vision_manifest import VISION_MANIFEST_FILENAME
 
 _WAIT = 8.0
 
@@ -291,6 +294,86 @@ def test_worker_nonzero_analyze_still_fails_as_analysis(
     assert finished.status == "failed"
     assert finished.error == ANALYSIS_FAILED
     assert worker.active_jobs == 0
+
+
+def test_coach_match_timeout_uses_prototype_deadline_and_skips_v1(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = _settings(
+        tmp_path,
+        coach_pipeline="match_v2",
+        analyze_timeout_seconds=30,
+        coach_inputs_timeout_seconds=30,
+        coach_prototype_timeout_seconds=0.4,
+    )
+    store = PublicStore(settings.root)
+    app = create_app(
+        settings,
+        store=store,
+        verifier=lambda token: token == "ok",
+        probe=lambda _path: ProbeFacts(12.0, 1920, 1080, "mp4"),
+        run_command=subprocess_run,
+        start_worker=False,
+    )
+    client = TestClient(app)
+    worker: PublicWorker = client.app.state.worker
+    assert worker._timeout_for(Stage.COACH_MATCH) == 0.4
+    assert worker._timeout_for(Stage.COACH_PROTOTYPE) == 0.4
+    commands: list[str] = []
+
+    def fast_analyze(_settings, _video: Path, out: Path) -> list[str]:
+        out.mkdir(parents=True, exist_ok=True)
+        (out / VISION_MANIFEST_FILENAME).write_text(
+            json.dumps({"game_language": {"language": "en"}}),
+            encoding="utf-8",
+        )
+        return [sys.executable, "-c", "raise SystemExit(0)"]
+
+    def tracked_coach(
+        _settings, _analysis: Path, subcommand: str, extra: list[str] | None = None
+    ) -> list[str]:
+        commands.append(subcommand)
+        if subcommand == "coach-match":
+            return [sys.executable, "-c", "import time; time.sleep(30)"]
+        return [sys.executable, "-c", "raise SystemExit(9)"]
+
+    monkeypatch.setattr("public_site.worker.analyze_argv", fast_analyze)
+    monkeypatch.setattr("public_site.worker.coach_argv", tracked_coach)
+    created = client.post(
+        "/api/submissions",
+        json={
+            "turnstile_token": "ok",
+            "filename": "match.mp4",
+            "size_bytes": 8,
+            "content_type": "video/mp4",
+        },
+    )
+    body = created.json()
+    token = body["token"]
+    upload = body["upload"]
+    assert (
+        client.put(
+            upload["url"], content=b"12345678", headers=upload["headers"]
+        ).status_code
+        == 200
+    )
+    assert client.post(f"/api/submissions/{token}/uploaded").status_code == 200
+    started = time.perf_counter()
+    worker.pump()
+    deadline = time.time() + _WAIT
+    while time.time() < deadline:
+        row = store.list_submissions()[0]
+        if row.status == "failed":
+            break
+        time.sleep(0.05)
+    finished = store.list_submissions()[0]
+    assert finished.status == "failed"
+    assert finished.error == INTERRUPTED
+    assert finished.outcome is None
+    assert commands == ["coach-match"]
+    assert time.perf_counter() - started < 5.0
+    assert worker.active_jobs == 0
+    assert worker.is_running(finished.id) is False
 
 
 def test_injected_run_command_still_drives_coaching(tmp_path: Path) -> None:

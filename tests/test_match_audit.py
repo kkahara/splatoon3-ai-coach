@@ -230,7 +230,12 @@ def _config() -> AppConfig:
 def _pipeline_dir(tmp_path: Path) -> Path:
     directory = tmp_path / "analysis"
     directory.mkdir()
-    write_scenarios(_manifest().game_events, _config(), directory, manifest=_manifest())
+    manifest = _manifest()
+    write_scenarios(manifest.game_events, _config(), directory, manifest=manifest)
+    (directory / "vision_manifest.json").write_text(
+        manifest.model_dump_json(),
+        encoding="utf-8",
+    )
     return directory
 
 
@@ -270,7 +275,13 @@ def test_pipeline_grounded_report_is_deterministic_and_audits_clean(
     cited = next(item for item in context.evidence if item.state)
     number = cited.snapshot_times[0] if cited.snapshot_times else cited.start_earliest
     assert number is not None
-    report = _report(f"The state was {cited.state} at {number:g}.", aliases=[cited.alias])
+    if cited.game_clock is not None and cited.game_clock.display:
+        time_phrase = f"with {cited.game_clock.display} remaining"
+    else:
+        time_phrase = f"at video time {number:g} seconds"
+    report = _report(
+        f"The state was {cited.state} {time_phrase}.", aliases=[cited.alias]
+    )
     report = report.model_copy(update={"match_summary": "The evidence is thin."})
     provider = _Stub(result=report.model_dump_json())
     values = _flow_values(directory)

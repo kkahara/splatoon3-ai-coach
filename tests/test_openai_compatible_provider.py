@@ -13,6 +13,7 @@ import pytest
 from splatoon3_ai_coach.coach.llm_client import (
     OllamaProvider,
     OpenAICompatibleProvider,
+    OpenAIProvider,
     normalize_coach_provider,
 )
 from splatoon3_ai_coach.coach.llm_runs import _build_llm_runs
@@ -26,8 +27,9 @@ def test_normalize_coach_provider_defaults_to_ollama() -> None:
     assert normalize_coach_provider("") == "ollama"
     assert normalize_coach_provider("Ollama") == "ollama"
     assert normalize_coach_provider("nvidia") == "nvidia"
+    assert normalize_coach_provider("OpenAI") == "openai"
     with pytest.raises(ValueError):
-        normalize_coach_provider("openai")
+        normalize_coach_provider("anthropic")
 
 
 def test_openai_compatible_rejects_empty_key() -> None:
@@ -172,3 +174,60 @@ def test_default_yaml_provider_remains_ollama() -> None:
     text = Path(default_config_path()).read_text(encoding="utf-8")
     assert "nvapi-" not in text
     assert "api_key" not in text.lower()
+
+
+def test_openai_provider_sends_one_completion_without_sampling(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    class _FakeResponse:
+        def __enter__(self) -> _FakeResponse:
+            return self
+
+        def __exit__(self, *args: object) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return json.dumps(
+                {"choices": [{"message": {"content": "{\"ok\": true}"}}]}
+            ).encode("utf-8")
+
+    def fake_urlopen(
+        request: urllib.request.Request, timeout: float = 0
+    ) -> _FakeResponse:
+        captured["url"] = request.full_url
+        captured["timeout"] = timeout
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        captured["calls"] = captured.get("calls", 0) + 1
+        return _FakeResponse()
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+    provider = OpenAIProvider("gpt-5.6-luna", api_key="sk-test-not-real")
+    assert provider.complete("system", "user") == '{"ok": true}'
+    assert captured["calls"] == 1
+    assert captured["url"] == "https://api.openai.com/v1/chat/completions"
+    body = captured["body"]
+    assert body["model"] == "gpt-5.6-luna"
+    assert body["stream"] is False
+    assert body["max_completion_tokens"] == 25_000
+    assert "temperature" not in body
+    assert "seed" not in body
+    assert "response_format" not in body
+    assert [item["role"] for item in body["messages"]] == ["system", "user"]
+
+
+def test_openai_run_uses_configured_model() -> None:
+    runs = _build_llm_runs(
+        provider_name="openai",
+        coach_cfg=CoachConfig(),
+        settings=CoachSettings(openai_api_key="sk-test-not-real"),
+        ollama_model=None,
+        nvidia_model_override=None,
+        also_baseline=True,
+        baseline_model_override=None,
+        openai_model_override=None,
+    )
+    assert len(runs) == 1
+    assert runs[0].label == "gpt-5.6-luna"
+    assert isinstance(runs[0].provider, OpenAIProvider)

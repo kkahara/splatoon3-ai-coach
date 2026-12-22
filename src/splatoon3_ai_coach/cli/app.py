@@ -6,6 +6,7 @@ from splatoon3_ai_coach.cli.align import align_app
 from splatoon3_ai_coach.cli.analyze import analyze
 from splatoon3_ai_coach.cli.calibrate import calibrate_timer_command
 from splatoon3_ai_coach.cli.capture import capture_app
+from splatoon3_ai_coach.cli.catalog import catalog
 from splatoon3_ai_coach.cli.coach_inputs import coach_inputs
 from splatoon3_ai_coach.cli.coach_match import coach_match
 from splatoon3_ai_coach.cli.coach_prototype import coach_prototype
@@ -36,6 +37,7 @@ app.command("inspect")(inspect)
 app.command("extract")(extract)
 app.command("analyze")(analyze)
 app.command("refuse")(refuse)
+app.command("catalog")(catalog)
 app.command("calibrate-timer")(calibrate_timer_command)
 app.command(
     "vision-view",

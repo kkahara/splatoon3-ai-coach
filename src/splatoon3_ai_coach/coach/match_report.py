@@ -1,8 +1,9 @@
 """Validate one whole-match coaching report against its context.
 
-The check covers schema shape, evidence-alias membership, and knowledge-id
-membership. It does not decide whether a statement is true, scan wording for
-a winner or a causal claim, call a provider, or write a file.
+The check covers schema shape, evidence-alias membership, knowledge-id
+membership, player-facing times against the cited aliases, and death-at-clock
+claims against cited local-player death observations. It does not scan
+wording for a winner or a causal claim, call a provider, or write a file.
 """
 
 from __future__ import annotations
@@ -12,7 +13,15 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
-from splatoon3_ai_coach.coach.match_context import MatchCoachingContext
+from splatoon3_ai_coach.coach.match_context import (
+    EvidenceGameClock,
+    MatchCoachingContext,
+)
+from splatoon3_ai_coach.coach.match_report_facts import require_cited_death_clocks
+from splatoon3_ai_coach.coach.match_report_time import (
+    PlayerTimeValidationError,
+    require_cited_player_times,
+)
 
 REPORT_SCHEMA_VERSION = "m4d-1"
 
@@ -58,10 +67,15 @@ class MatchCoachingReport(BaseModel):
 def validate_match_coaching_report(
     raw: str,
     context: MatchCoachingContext,
+    *,
+    alias_durations: dict[str, list[float]] | None = None,
+    alias_end_clocks: dict[str, list[EvidenceGameClock]] | None = None,
 ) -> MatchCoachingReport:
     """Parse one raw completion and check it against ``context``.
 
-    Schema failure, an unknown alias, or an unknown knowledge id raises
+    Schema failure, an unknown alias, an unknown knowledge id, a
+    player-facing time that the cited evidence does not support, or a
+    death-at-clock claim without a cited death observation raises
     ``MatchReportValidationError``. The raw string is not repaired.
     """
     if not isinstance(raw, str):
@@ -69,6 +83,19 @@ def validate_match_coaching_report(
     report = _parse_report(raw)
     _require_known_aliases(report, context)
     _require_knowledge_membership(report, context)
+    try:
+        require_cited_player_times(
+            report,
+            context,
+            alias_durations=alias_durations,
+            alias_end_clocks=alias_end_clocks,
+        )
+    except PlayerTimeValidationError as exc:
+        raise MatchReportValidationError(str(exc)) from exc
+    try:
+        require_cited_death_clocks(report, context)
+    except PlayerTimeValidationError as exc:
+        raise MatchReportValidationError(str(exc)) from exc
     return report
 
 

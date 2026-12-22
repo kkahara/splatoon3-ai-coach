@@ -15,6 +15,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
+from coach_artifact_helpers import index_entry, write_prototype_unit
 from fastapi.testclient import TestClient
 from game_language_helpers import FAKE_DETECTED_LANGUAGE, analyze_detects
 from public_site import settings as settings_module
@@ -28,7 +29,6 @@ from public_site.store import PublicStore, add_days, utc_now
 from public_site.worker import PublicWorker
 from public_site.worker_capacity import WorkerCapacityStore
 
-from coach_artifact_helpers import index_entry, write_prototype_unit
 from splatoon3_ai_coach.cli.coach_inputs import NO_COACHING_UNITS_EXIT_CODE
 from splatoon3_ai_coach.coach.artifacts import (
     coaching_index_path,

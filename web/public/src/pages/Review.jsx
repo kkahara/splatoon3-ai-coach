@@ -44,6 +44,14 @@ import {
   voucherFallbackKey,
   voucherPending,
 } from "./reviewPayment.js";
+import {
+  emptyOutcome,
+  matchReportDisplay,
+  matchSharePreview,
+  showMatchReport,
+  showMatchReportUnavailable,
+  showUnitResult,
+} from "./matchReportReview.js";
 
 export function ReviewPage() {
   const { token, id } = useParams();
@@ -252,7 +260,7 @@ export function ReviewPage() {
           {t(view.outcome === "no_deaths" ? "review.no_deaths" : "review.no_moments")}
         </p>
       ) : null}
-      {view?.status === "complete" && !emptyOutcome(view) && !initialLoading ? (
+      {showUnitResult(view) && !initialLoading ? (
         <Result
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
           moments={view.result?.moments || []}
@@ -260,16 +268,34 @@ export function ReviewPage() {
           locale={locale}
         />
       ) : null}
+      {showMatchReport(view) && !initialLoading ? (
+        <MatchReportResult
+          report={view.match_report}
+          frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
+        />
+      ) : null}
+      {showMatchReportUnavailable(view) && !initialLoading ? (
+        <p className="note">{t("review.match_report_unavailable")}</p>
+      ) : null}
       {view?.status === "complete" && config?.feedback ? (
         <section className="review-feedback" aria-label={t("feedback.label")}>
           <FeedbackForm owned={owned} token={token} id={id} />
         </section>
       ) : null}
-      {view?.status === "complete" && !emptyOutcome(view) ? (
+      {showUnitResult(view) ? (
         <ShareReview
           moments={view.result?.moments || []}
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
           matchSeconds={view.match_seconds}
+          owned={owned}
+          id={id}
+          token={token}
+        />
+      ) : null}
+      {showMatchReport(view) || showMatchReportUnavailable(view) ? (
+        <ShareReview
+          pipeline="match_v2"
+          matchSummary={view.match_report?.match_summary}
           owned={owned}
           id={id}
           token={token}
@@ -289,7 +315,16 @@ export function ReviewPage() {
   );
 }
 
-function ShareReview({ moments, frameBase, matchSeconds, owned, id, token }) {
+function ShareReview({
+  moments = [],
+  frameBase,
+  matchSeconds,
+  owned,
+  id,
+  token,
+  pipeline = "unit_v1",
+  matchSummary,
+}) {
   const t = useT();
   const shareTitle = t("share.card_title");
   const panel = useRef(null);
@@ -297,7 +332,11 @@ function ShareReview({ moments, frameBase, matchSeconds, owned, id, token }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
-  const frameIndex = moments.findIndex((moment) => moment.frame);
+  const matchShare = pipeline === "match_v2";
+  const frameIndex = matchShare ? -1 : moments.findIndex((moment) => moment.frame);
+  const previewLine = matchShare
+    ? matchSharePreview(matchSummary, t)
+    : momentLine(moments.length, matchSeconds, t);
   const native = typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   useEffect(() => {
@@ -374,7 +413,7 @@ function ShareReview({ moments, frameBase, matchSeconds, owned, id, token }) {
         <p className="note">{t("share.ready")}</p>
         <div className="share-preview">
           <strong>{shareTitle}</strong>
-          <p>{momentLine(moments.length, matchSeconds, t)}</p>
+          <p>{previewLine}</p>
           <p>{t("share.evidence")}</p>
           {frameIndex >= 0 ? (
             <img alt="" src={`${frameBase}/moments/${frameIndex}/frame`} />
@@ -598,6 +637,106 @@ function Result({ frameBase, moments, stale, locale }) {
           <OtherMoments items={other} frameBase={frameBase} locale={locale} />
         </>
       )}
+    </>
+  );
+}
+
+function MatchReportResult({ report, frameBase }) {
+  const t = useT();
+  const { locale } = useLocale();
+  const display = matchReportDisplay(report, t);
+  if (!display) {
+    return <p className="note">{t("review.match_report_unavailable")}</p>;
+  }
+  const englishOriginal =
+    locale !== "en" && display.proseShowsEnglishOriginal;
+  const proseLang = englishOriginal ? "en" : undefined;
+  return (
+    <div className="match-report">
+      {englishOriginal ? (
+        <p className="note">{t("review.english_original")}</p>
+      ) : null}
+      {display.summary ? (
+        <section className="match-summary">
+          <h2>{t("review.match_heading")}</h2>
+          <p className="coaching-text" lang={proseLang}>
+            {display.summary}
+          </p>
+        </section>
+      ) : null}
+      {display.keyMoments.length ? (
+        <section className="key-moments">
+          <h2>{t("review.key_moments")}</h2>
+          <ul className="coaching-list" lang={proseLang}>
+            {display.keyMoments.map((item, index) => (
+              <li key={`key-${index}`}>
+                <ReportItem item={item} />
+                {item.clip || item.frame ? (
+                  <MomentMedia moment={item} frameBase={frameBase} index={index} />
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {display.strengths.length ? (
+        <section className="key-moments">
+          <h2>{t("review.strengths")}</h2>
+          <ul className="coaching-list" lang={proseLang}>
+            {display.strengths.map((item, index) => (
+              <li key={`strength-${index}`}>
+                <ReportItem item={item} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {display.improvement ? (
+        <section className="key-moments">
+          <h2>{t("review.improvement_opportunity")}</h2>
+          <div className="coaching" lang={proseLang}>
+            <ReportItem item={display.improvement} />
+          </div>
+        </section>
+      ) : null}
+      {display.advice.length ? (
+        <section className="match-summary">
+          <h3>{t("review.next_match_advice")}</h3>
+          <ul className="tips" lang={proseLang}>
+            {display.advice.map((text, index) => (
+              <li key={`advice-${index}`}>
+                <span className="tip-text">{text}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+      {display.limitations.length ? (
+        <section className="other-moments">
+          <h2>{t("review.limitations_heading")}</h2>
+          <ul>
+            {display.limitations.map((text, index) => (
+              <li key={`limit-${index}`}>{text}</li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function ReportItem({ item }) {
+  const t = useT();
+  const roleKey =
+    item.role === "observation"
+      ? "review.role.observation"
+      : item.role === "interpretation"
+        ? "review.role.interpretation"
+        : null;
+  return (
+    <>
+      {roleKey ? <span className="note">{t(roleKey)} · </span> : null}
+      <span className="coaching-text">{item.text}</span>
     </>
   );
 }
@@ -967,13 +1106,6 @@ function copyWithSelection(link) {
   const copiedLink = document.execCommand("copy");
   area.remove();
   return copiedLink;
-}
-
-function emptyOutcome(view) {
-  return (
-    view?.status === "complete" &&
-    (view.outcome === "no_deaths" || view.outcome === "no_moments")
-  );
 }
 
 function titleCase(value) {

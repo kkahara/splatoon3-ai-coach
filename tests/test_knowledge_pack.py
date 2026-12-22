@@ -24,6 +24,7 @@ from splatoon3_ai_coach.coach.match_context_build import (
     build_match_coaching_context,
     serialize_match_coaching_context,
 )
+from splatoon3_ai_coach.vision.models import AnalysisIdentity, VisionManifest
 
 
 def _flow(mode: str = "rainmaker") -> GameFlow:
@@ -97,6 +98,19 @@ def _write(directory: Path, pack: dict[str, object], *, mode: str = "rainmaker")
     (directory / "scenario_contexts.json").write_text(
         '[{"scenario_id":"death-1","death_episode":{"end_reason":"active_again"},'
         '"relations":{}}]',
+        encoding="utf-8",
+    )
+    (directory / "vision_manifest.json").write_text(
+        VisionManifest(
+            analysis=AnalysisIdentity(
+                analysis_id=flow.analysis_id,
+                package_version="test",
+                vision_config_sha256="config-hash",
+                video_identity="video-identity",
+                language="en",
+            ),
+            video_identity="video-identity",
+        ).model_dump_json(),
         encoding="utf-8",
     )
     pack_path = directory / "rainmaker.yaml"

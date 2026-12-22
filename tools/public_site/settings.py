@@ -19,6 +19,8 @@ DEV_R2_BUCKET = "s3-coaching-dev"
 MEDIA_URL_SECONDS_MIN = 60
 MEDIA_URL_SECONDS_MAX = 86400
 DEFAULT_MEDIA_URL_SECONDS = 3600
+COACH_PIPELINES = ("unit_v1", "match_v2")
+DEFAULT_COACH_PIPELINE = "unit_v1"
 
 
 REPORT_SETTINGS = (
@@ -30,6 +32,20 @@ REPORT_SETTINGS = (
 
 def _flag(name: str) -> bool:
     return os.environ.get(name, "").strip() == "1"
+
+
+def _coach_pipeline() -> str:
+    """Deployment coaching path. Unknown values stay on the v1 default."""
+    value = os.environ.get("PUBLIC_COACH_PIPELINE", "").strip()
+    if value in COACH_PIPELINES:
+        return value
+    if value:
+        logger.warning(
+            "PUBLIC_COACH_PIPELINE {!r} is not unit_v1 or match_v2; using {}",
+            value,
+            DEFAULT_COACH_PIPELINE,
+        )
+    return DEFAULT_COACH_PIPELINE
 
 
 def _addresses(name: str) -> tuple[str, ...]:
@@ -93,6 +109,33 @@ def _positive_float(name: str, default: float) -> float:
         logger.warning("{} must be positive; using {}", name, default)
         return default
     return value
+
+
+def _nonnegative_int(name: str, default: int) -> int:
+    """Whole days from the environment, or ``default`` when unset/invalid."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("{} is not a whole number; using {}", name, default)
+        return default
+    if value < 0:
+        logger.warning("{} must be zero or greater; using {}", name, default)
+        return default
+    return value
+
+
+def _default_on_flag(name: str) -> bool:
+    """Unset or ``1`` is on. ``0`` is off. Anything else stays on."""
+    value = os.environ.get(name, "").strip()
+    if value == "0":
+        return False
+    if value in {"", "1"}:
+        return True
+    logger.warning("{} must be 0 or 1; using 1", name)
+    return True
 
 
 def _media_url_seconds() -> int | None:
@@ -185,6 +228,12 @@ class PublicSettings:
     review_codes_enabled: bool = False
     retention_days: int = 30
     account_retention_days: int = 365
+    # Artifact clocks. Production defaults. QA sets the shorter evidence and
+    # manifest windows in its own environment. Not read by the coaching pipeline.
+    evidence_pack_days: int = 30
+    source_video_days: int = 2
+    vision_manifest_days: int = 7
+    evidence_preservation_required: bool = True
     database_url: str = field(default="", repr=False)
     # Optional migrator URL for ensure_schema. Empty → use database_url (legacy).
     migrate_database_url: str = field(default="", repr=False)
@@ -209,6 +258,10 @@ class PublicSettings:
     smtp_from: str = ""
     worker_id: str = ""
     llm_provider: str = ""
+    # unit_v1 is the production default. match_v2 is opt-in per deployment.
+    coach_pipeline: str = DEFAULT_COACH_PIPELINE
+    # Opt-in single-request Japanese batch localization for match_v2.
+    match_translation_batch: bool = False
     admin_slow_seconds: int = 600
     stripe_secret_key: str = field(default="", repr=False)
     stripe_webhook_secret: str = field(default="", repr=False)
@@ -386,6 +439,12 @@ class PublicSettings:
             account_retention_days=int(
                 os.environ.get("PUBLIC_ACCOUNT_RETENTION_DAYS", "365")
             ),
+            evidence_pack_days=_nonnegative_int("PUBLIC_EVIDENCE_PACK_DAYS", 30),
+            source_video_days=_nonnegative_int("PUBLIC_SOURCE_VIDEO_DAYS", 2),
+            vision_manifest_days=_nonnegative_int("PUBLIC_VISION_MANIFEST_DAYS", 7),
+            evidence_preservation_required=_default_on_flag(
+                "PUBLIC_EVIDENCE_PRESERVATION_REQUIRED"
+            ),
             database_url=os.environ.get("PUBLIC_DATABASE_URL", "").strip(),
             migrate_database_url=os.environ.get(
                 "PUBLIC_MIGRATE_DATABASE_URL", ""
@@ -408,6 +467,8 @@ class PublicSettings:
             smtp_from=os.environ.get("PUBLIC_SMTP_FROM", ""),
             worker_id=os.environ.get("PUBLIC_WORKER_ID") or uuid.uuid4().hex,
             llm_provider=os.environ.get("PUBLIC_LLM_PROVIDER", "").strip(),
+            coach_pipeline=_coach_pipeline(),
+            match_translation_batch=_flag("PUBLIC_MATCH_TRANSLATION_BATCH"),
             admin_slow_seconds=int(os.environ.get("PUBLIC_ADMIN_SLOW_SECONDS", "600")),
             stripe_secret_key=os.environ.get("PUBLIC_STRIPE_SECRET_KEY", "").strip(),
             stripe_webhook_secret=os.environ.get(

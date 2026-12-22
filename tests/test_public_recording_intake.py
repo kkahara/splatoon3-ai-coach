@@ -83,6 +83,7 @@ def site(tmp_path: Path):
         account_submissions_per_hour=100,
         submissions_per_hour=100,
         max_video_bytes=1000,
+        database_url=url,
     )
     checkout = FakeCheckout()
     app = create_app(
@@ -346,7 +347,10 @@ def test_concurrent_grants_open_one_attempt(site) -> None:
     version = _job(site, created)["version"]
     with ThreadPoolExecutor(max_workers=4) as pool:
         responses = list(
-            pool.map(lambda _: _request(site, created, expected_version=version), range(4))
+            pool.map(
+                lambda _: _request(site, created, expected_version=version),
+                range(4),
+            )
         )
     assert [response.status_code for response in responses] == [200] * 4
     attempts = {response.json()["attempt"]["attempt"] for response in responses}
@@ -382,7 +386,9 @@ def test_check_after_reload_verifies_without_a_new_grant(site) -> None:
     assert _gate(site, created).status == "queued"
 
 
-def test_retry_after_an_ambiguous_transfer_reuses_the_link_and_confirms_by_head(site) -> None:
+def test_retry_after_an_ambiguous_transfer_reuses_the_link_and_confirms_by_head(
+    site,
+) -> None:
     created = _ready_job(site)
     first = _granted(site, created)
     _put(site, first)

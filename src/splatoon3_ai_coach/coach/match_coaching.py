@@ -1,7 +1,8 @@
 """One LLM call for a whole-match coaching assessment.
 
-The user message is the canonical context JSON. A provider failure propagates
-and is not retried. This module does not validate or store a report.
+The user message is a configured deterministic context serialization. A
+provider failure propagates and is not retried. This module does not validate
+or store a report.
 """
 
 from __future__ import annotations
@@ -19,16 +20,27 @@ class MatchPromptVersionError(ValueError):
 def generate_match_coaching(
     context: MatchCoachingContext,
     provider: LLMProvider,
+    *,
+    user_prompt: str | None = None,
+    system_prompt: str | None = None,
 ) -> str:
     """Return the raw completion from one ``provider.complete`` call.
 
-    The system prompt is ``coach_match_system.txt``. The user message is
-    ``serialize_match_coaching_context(context)`` with no preamble.
+    The system prompt is ``coach_match_system.txt`` unless ``system_prompt`` is
+    supplied (used by ``timeline_v1``). The user message is ``user_prompt``
+    when supplied, and ``serialize_match_coaching_context(context)`` when it is
+    omitted. Neither form adds a preamble.
     """
-    if context.prompt_version != PROMPT_VERSION:
+    if system_prompt is None and context.prompt_version != PROMPT_VERSION:
         raise MatchPromptVersionError(
             f"context prompt_version {context.prompt_version!r} is not {PROMPT_VERSION}"
         )
-    system_prompt = load_match_system_prompt()
-    user_prompt = serialize_match_coaching_context(context)
-    return provider.complete(system_prompt, user_prompt)
+    active_system_prompt = (
+        load_match_system_prompt() if system_prompt is None else system_prompt
+    )
+    prompt = (
+        serialize_match_coaching_context(context)
+        if user_prompt is None
+        else user_prompt
+    )
+    return provider.complete(active_system_prompt, prompt)

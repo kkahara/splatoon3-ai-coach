@@ -35,6 +35,19 @@ Release procedure and gates: `PHASE1B_B2_RELEASE.md`.
 - **The local analysis folder is temporary** after verified publication
   (`local_cleanup_state`). Historical reports not yet migrated still use
   local disk until the migration CLI (B3 / Milestone 3).
+- **Evidence retention is a separate copy.** Before a match report is
+  committed, the public site copies `coach_match/context.json`,
+  `coach_match/report.json`, `coach_match/execution.json`, and
+  `game_flow.json` into `retention/<submission_id>/<execution_id>/` and
+  re-hashes them. `vision_manifest.json` and the source video have their own
+  clocks. `record.json` in that directory keeps the submission id, publication
+  time, expiration timestamps, file sizes, and SHA-256 digests after the
+  copies are deleted. A later run writes a new execution directory. The
+  clocks are `PUBLIC_RETENTION_DAYS`, `PUBLIC_EVIDENCE_PACK_DAYS`,
+  `PUBLIC_SOURCE_VIDEO_DAYS`, and `PUBLIC_VISION_MANIFEST_DAYS`. Production
+  requires a verified pack before publication
+  (`PUBLIC_EVIDENCE_PRESERVATION_REQUIRED`, default on). QA sets that to `0`,
+  evidence to 14 days, and the vision manifest to 2 days.
 
 ## Settings: three independent opt-ins, all off by default
 

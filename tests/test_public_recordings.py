@@ -48,6 +48,7 @@ def site(tmp_path: Path):
         guest_submissions_per_hour=100,
         account_submissions_per_hour=100,
         submissions_per_hour=100,
+        database_url=url,
     )
     checkout = FakeCheckout()
     app = create_app(
@@ -712,8 +713,13 @@ def test_record_again_returns_a_flagged_job_with_the_same_code(site) -> None:
     before = site.app.state.service.recordings.database.get(created["submission_id"])
     queued = site.get(f"/api/admin/recordings/{created['submission_id']}").json()["job"]
     assert _act(site, created, "retry_recording", queued["version"]).status_code == 409
-    job = _flagged(site, created, customer_message="We could not open the replay.")
-    assert _act(site, created, "retry_recording", job["version"], note=" ").status_code == 400
+    job = _flagged(
+        site, created, customer_message="We could not open the replay."
+    )
+    blank_retry = _act(
+        site, created, "retry_recording", job["version"], note=" "
+    )
+    assert blank_retry.status_code == 400
     assert _act(site, created, "retry_recording", job["version"] - 1).status_code == 409
     response = _act(site, created, "retry_recording", job["version"])
     assert response.status_code == 200, response.text

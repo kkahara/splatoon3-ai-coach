@@ -16,3 +16,12 @@ def resolve_config_path(path: Path | None = None) -> Path:
     if path is None:
         return default_config_path()
     return path.expanduser().resolve()
+
+
+def default_local_diagnostic_root() -> Path:
+    """Return the approved Mac-local diagnostic directory.
+
+    The path is resolved here at the configuration boundary. Pipeline stages
+    receive the directory; they do not discover the home directory themselves.
+    """
+    return Path.home() / "Library" / "Application Support" / "s3-coach" / "diagnostics"

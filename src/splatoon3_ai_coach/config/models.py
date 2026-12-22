@@ -1113,6 +1113,8 @@ class CoachConfig(BaseModel):
     ``model`` / ``baseline_model`` are Ollama model names only.
     ``nvidia_model`` is used when ``provider`` is ``nvidia``; ``cursor_model``
     when ``provider`` is ``cursor`` (Cursor SDK, optional ``cursor`` extra).
+    ``openai_model`` is used when ``provider`` is ``openai``. The key stays in
+    ``S3_COACH_OPENAI_API_KEY``.
     API keys stay in environment variables (never YAML).
 
     ``max_llm_units`` caps type-agnostic top-N selection across coaching
@@ -1128,6 +1130,15 @@ class CoachConfig(BaseModel):
     openai_compatible_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_model: str = "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning"
     cursor_model: str = "gpt-5.6-luna"
+    openai_model: str = "gpt-5.6-luna"
+    openai_base_url: str = "https://api.openai.com/v1"
+    openai_max_completion_tokens: int = Field(default=25_000, gt=0)
+    # Preferred production user message. ``id_pool_v1`` and ``original_v1``
+    # remain valid explicit rollbacks; ``timeline_v1`` is the opt-in
+    # Significant Events + Continuity payload format (not the default).
+    payload_format: Literal[
+        "original_v1", "id_pool_v1", "r1_r5_v1", "timeline_v1"
+    ] = "r1_r5_v1"
     max_llm_units: int = Field(default=3, ge=0)
     roster_evidence: bool = Field(
         default=True,

@@ -14,9 +14,9 @@ from public_site.accounts import AccountStore
 from public_site.app import create_app
 from public_site.legacy_share_migration import inventory, migrate, opaque_ref
 from public_site.media_probe import ProbeFacts
+from public_site.models import Submission
 from public_site.payments import PaymentStore
 from public_site.settings import PublicSettings
-from public_site.models import Submission
 from public_site.store import PublicStore, add_days, utc_now
 from public_site.tokens import hash_token, new_token
 from test_public_payments import FakeCheckout

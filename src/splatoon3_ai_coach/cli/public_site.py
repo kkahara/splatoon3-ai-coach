@@ -101,7 +101,6 @@ def revoke_admin(email: str) -> None:
 def backfill_telemetry() -> None:
     """Rewrite safe telemetry snapshots from retained analysis directories."""
     require_repo_tools("public-admin")
-    from public_site.accounts import AccountStore
     from public_site.backfill import backfill_store
     from public_site.settings import PublicSettings
     from public_site.store import PublicStore
@@ -160,18 +159,10 @@ def legacy_share_tokens(
     mode = "apply" if apply else "dry-run"
     typer.echo(f"mode={mode} root={root}")
     typer.echo(
-        "primary={primary} legacy_share={legacy_share} "
-        "already_migrated={already_migrated} ambiguous={ambiguous} "
-        "missing_submission={missing_submission} "
-        "duplicate_conflict={duplicate_conflict} invalid={invalid}".format(
-            primary=report.primary,
-            legacy_share=report.legacy_share,
-            already_migrated=report.already_migrated,
-            ambiguous=report.ambiguous,
-            missing_submission=report.missing_submission,
-            duplicate_conflict=report.duplicate_conflict,
-            invalid=report.invalid,
-        )
+        f"primary={report.primary} legacy_share={report.legacy_share} "
+        f"already_migrated={report.already_migrated} ambiguous={report.ambiguous} "
+        f"missing_submission={report.missing_submission} "
+        f"duplicate_conflict={report.duplicate_conflict} invalid={report.invalid}"
     )
     if apply:
         typer.echo(

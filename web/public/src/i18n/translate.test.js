@@ -180,6 +180,40 @@ test("the stale-evidence notice has English and Japanese text", () => {
   assert.notEqual(ja, "review.stale_evidence");
 });
 
+test("match-v2 presentation keys exist in every locale and are not English copies", () => {
+  const keys = [
+    "review.match_report_unavailable",
+    "review.strengths",
+    "review.improvement_opportunity",
+    "review.next_match_advice",
+    "review.limitations_heading",
+    "review.limit.match_result_unavailable",
+    "review.limit.phases_unavailable",
+    "review.limit.coaching_allowed_unset",
+    "review.limit.knowledge_pack_empty",
+    "review.limit.progress_not_supplied",
+    "review.limit.track_not_authorized",
+    "review.limit.map_ink_not_in_context",
+    "review.limit.mode_unresolved",
+    "review.limit.domain_end_unobserved",
+    "review.limit.generic",
+    "review.english_original",
+    "review.role.observation",
+    "review.role.interpretation",
+    "coaching.match_report",
+    "share.match_coaching",
+  ];
+  for (const key of keys) {
+    const en = translate(resources, "en", key);
+    assert.notEqual(en, key);
+    for (const locale of ["ja", "fr", "es"]) {
+      const text = translate(resources, locale, key);
+      assert.notEqual(text, key, `${locale}:${key}`);
+      assert.notEqual(text, en, `${locale}:${key}`);
+    }
+  }
+});
+
 test("the undetermined game-language failure has the approved English and Japanese text", () => {
   const key = "review.error.game_language_undetermined";
   assert.equal(

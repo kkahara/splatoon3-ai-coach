@@ -10,8 +10,25 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-CONTEXT_SCHEMA_VERSION = "m4a-1"
+CONTEXT_SCHEMA_VERSION = "m4a-2"
 PROMPT_VERSION = "coach_match_system.txt"
+
+
+class EvidenceGameClock(BaseModel):
+    """Optional observed match-timer sample for one evidence reference.
+
+    Values come only from ``GameClock.at``. Missing lookups stay null on
+    ``EvidenceRef.game_clock``. ``gap_seconds`` is lookup distance, not a
+    remaining-time estimate. Remaining time is never derived from video time.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    seconds_remaining: int = Field(ge=0)
+    display: str | None = None
+    observation_video_time: float = Field(ge=0)
+    gap_seconds: float = Field(ge=0)
+    source: Literal["timer_detection"] = "timer_detection"
 
 
 class EvidenceRef(BaseModel):
@@ -30,6 +47,7 @@ class EvidenceRef(BaseModel):
     event_keys: list[str] = Field(default_factory=list)
     snapshot_times: list[float] = Field(default_factory=list)
     evidence_ids: list[str] = Field(default_factory=list)
+    game_clock: EvidenceGameClock | None = None
 
     @model_validator(mode="after")
     def _has_primary_reference(self) -> EvidenceRef:
@@ -89,7 +107,7 @@ class MatchCoachingContext(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    context_schema_version: Literal["m4a-1"] = CONTEXT_SCHEMA_VERSION
+    context_schema_version: Literal["m4a-2"] = CONTEXT_SCHEMA_VERSION
     analysis_id: str
     battle_mode_id: str | None
     stage_id: str | None

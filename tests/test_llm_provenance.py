@@ -85,7 +85,9 @@ def test_cursor_records_requested_but_sends_nothing() -> None:
         assert settings[name].support == "unsupported"
     message = CursorProvider.joined_message("sys", "user")
     assert provider.input_hashes("sys", "user") == {
-        "message_sha256": sha256_text(message)
+        "system_prompt_sha256": sha256_text("sys"),
+        "user_prompt_sha256": sha256_text("user"),
+        "message_sha256": sha256_text(message),
     }
 
 

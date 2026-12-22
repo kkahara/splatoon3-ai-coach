@@ -11,6 +11,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from splatoon3_ai_coach.analysis.game_flow.models import GameFlow
+from splatoon3_ai_coach.analysis.match_bounds import before_match_end, match_end_time
+from splatoon3_ai_coach.coach.game_clock import GameClock, build_game_clock
 from splatoon3_ai_coach.coach.knowledge_pack import (
     KnowledgePackError,
     select_knowledge,
@@ -18,9 +20,12 @@ from splatoon3_ai_coach.coach.knowledge_pack import (
 from splatoon3_ai_coach.coach.match_context import (
     CONTEXT_SCHEMA_VERSION,
     PROMPT_VERSION,
+    EvidenceGameClock,
     EvidenceRef,
     MatchCoachingContext,
 )
+from splatoon3_ai_coach.exceptions import ManifestError
+from splatoon3_ai_coach.media.vision_manifest import load_vision_manifest
 
 GAME_FLOW_FILENAME = "game_flow.json"
 SCENARIO_CONTEXTS_FILENAME = "scenario_contexts.json"
@@ -165,17 +170,109 @@ def _scenario_projection(raw: dict[str, Any], scenario_id: str) -> dict[str, Any
     }
 
 
+def _resolve_clock_settings(
+    *,
+    min_usable_confidence: float | None,
+    game_clock_max_lookup_gap_seconds: float | None,
+) -> tuple[float, float]:
+    """Resolve timer confidence and lookup gap from the loaded AppConfig."""
+    if (
+        min_usable_confidence is not None
+        and game_clock_max_lookup_gap_seconds is not None
+    ):
+        return min_usable_confidence, game_clock_max_lookup_gap_seconds
+    from splatoon3_ai_coach.config import load_config
+    from splatoon3_ai_coach.config.paths import default_config_path
+
+    app_config = load_config(default_config_path())
+    confidence = (
+        min_usable_confidence
+        if min_usable_confidence is not None
+        else app_config.vision.timer.min_usable_confidence
+    )
+    gap = (
+        game_clock_max_lookup_gap_seconds
+        if game_clock_max_lookup_gap_seconds is not None
+        else app_config.coach.game_clock_max_lookup_gap_seconds
+    )
+    return confidence, gap
+
+
+def _load_match_game_clock(
+    analysis_dir: Path, *, min_usable_confidence: float
+) -> GameClock:
+    """Build a MATCH_END-truncated GameClock from the stored vision manifest.
+
+    Raises ``MatchContextBuildError`` when the manifest is missing or invalid.
+    """
+    try:
+        manifest = load_vision_manifest(analysis_dir)
+    except ManifestError as exc:
+        raise MatchContextBuildError(str(exc)) from exc
+    match_end = match_end_time(manifest.game_events)
+    return build_game_clock(
+        before_match_end(
+            manifest.frame_results, lambda item: item.timestamp, match_end
+        ),
+        min_usable_confidence=min_usable_confidence,
+    )
+
+
+def _attach_game_clock(
+    ref: EvidenceRef,
+    clock: GameClock,
+    *,
+    max_gap_seconds: float,
+) -> EvidenceRef:
+    """Attach optional observed game clock via ``GameClock.at`` only.
+
+    Lookup uses ``anchor_time`` when set, else ``start_earliest``. Missing
+    lookup time or a null ``at`` result leaves ``game_clock`` as None. Never
+    invents remaining time from video timestamps.
+    """
+    if ref.anchor_time is not None:
+        lookup = float(ref.anchor_time)
+    elif ref.start_earliest is not None:
+        lookup = float(ref.start_earliest)
+    else:
+        return ref
+    observation = clock.at(lookup, max_gap_seconds=max_gap_seconds)
+    if observation is None:
+        return ref
+    return ref.model_copy(
+        update={
+            "game_clock": EvidenceGameClock(
+                seconds_remaining=observation.seconds_remaining,
+                display=observation.display,
+                observation_video_time=observation.video_time,
+                gap_seconds=abs(observation.video_time - lookup),
+                source="timer_detection",
+            )
+        }
+    )
+
+
 def build_match_coaching_context(
     analysis_dir: Path,
     *,
     knowledge_pack: Path | None = None,
+    min_usable_confidence: float | None = None,
+    game_clock_max_lookup_gap_seconds: float | None = None,
 ) -> MatchCoachingContext:
     """Build the match context from stored analysis and the Rainmaker pack.
 
     No detector, fusion, LLM call, or scenario recomputation is performed here.
-    A missing default knowledge pack selects no entries.
+    A missing default knowledge pack selects no entries. Timer confidence and
+    lookup gap resolve through the loaded AppConfig (same boundary as unit_v1).
     """
     analysis_dir = Path(analysis_dir)
+    confidence, max_gap = _resolve_clock_settings(
+        min_usable_confidence=min_usable_confidence,
+        game_clock_max_lookup_gap_seconds=game_clock_max_lookup_gap_seconds,
+    )
+    clock = _load_match_game_clock(
+        analysis_dir, min_usable_confidence=confidence
+    )
     flow_path = analysis_dir / GAME_FLOW_FILENAME
     contexts_path = analysis_dir / SCENARIO_CONTEXTS_FILENAME
     flow_bytes = flow_path.read_bytes()
@@ -380,7 +477,11 @@ def build_match_coaching_context(
             raise MatchContextBuildError(
                 f"{source} evidence record has no primary provenance reference"
             )
-        evidence.append(evidence_ref)
+        evidence.append(
+            _attach_game_clock(
+                evidence_ref, clock, max_gap_seconds=max_gap
+            )
+        )
 
     limitations: list[dict[str, str]] = [
         {

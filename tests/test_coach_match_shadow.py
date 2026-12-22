@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from splatoon3_ai_coach.analysis.game_flow.models import (
@@ -24,7 +25,17 @@ from splatoon3_ai_coach.analysis.pipeline import write_scenarios
 from splatoon3_ai_coach.cli.app import app
 from splatoon3_ai_coach.coach.artifacts import UPSTREAM_COACH_EVIDENCE_FILES
 from splatoon3_ai_coach.coach.llm_client import LLMProvider
+from splatoon3_ai_coach.coach.match_context import MatchCoachingContext
+from splatoon3_ai_coach.coach.match_context_build import (
+    build_match_coaching_context,
+    serialize_match_coaching_context,
+)
+from splatoon3_ai_coach.coach.match_payload import (
+    decode_id_pool_payload,
+    serialize_coach_payload,
+)
 from splatoon3_ai_coach.coach.match_shadow import run_coach_match
+from splatoon3_ai_coach.config import default_config_path
 from splatoon3_ai_coach.config.models import (
     AppConfig,
     MapOverlayDetectorConfig,
@@ -148,6 +159,19 @@ def _analysis(tmp_path: Path) -> Path:
     (directory / "scenarios.json").write_text(
         '[{"scenario_id":"death-1"}]\n', encoding="utf-8"
     )
+    (directory / "vision_manifest.json").write_text(
+        VisionManifest(
+            analysis=AnalysisIdentity(
+                analysis_id="m4e-test",
+                package_version="test",
+                vision_config_sha256="config-hash",
+                video_identity="video-identity",
+                language="en",
+            ),
+            video_identity="video-identity",
+        ).model_dump_json(),
+        encoding="utf-8",
+    )
     return directory
 
 
@@ -207,6 +231,10 @@ def test_default_cli_makes_zero_provider_calls(
         refuse_provider,
     )
     directory = _analysis(tmp_path)
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.default_local_diagnostic_root",
+        lambda: tmp_path / "diagnostics",
+    )
     result = runner.invoke(app, ["coach-match", str(directory)])
 
     assert result.exit_code == 0, result.stdout
@@ -215,6 +243,8 @@ def test_default_cli_makes_zero_provider_calls(
     assert execution["outcome"] == "success"
     assert execution["prompt_hashes"] is None
     assert execution["model"] is None
+    assert execution["provider"] is None
+    assert execution["context_sha256"]
     assert not (directory / "coach_match" / "report.json").exists()
 
 
@@ -224,13 +254,17 @@ def test_call_llm_makes_exactly_one_provider_call(
     provider = _Stub(result=_report())
 
     def fake_provider(**_kwargs: object) -> tuple[LLMProvider, str]:
-        return provider, "stub-model"
+        return provider, "stub-model", "openai"
 
     monkeypatch.setattr(
         "splatoon3_ai_coach.cli.coach_match.resolve_match_provider",
         fake_provider,
     )
     directory = _analysis(tmp_path)
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.default_local_diagnostic_root",
+        lambda: tmp_path / "diagnostics",
+    )
     result = runner.invoke(app, ["coach-match", str(directory), "--call-llm"])
 
     assert result.exit_code == 0, result.stdout
@@ -239,12 +273,173 @@ def test_call_llm_makes_exactly_one_provider_call(
     assert execution["call_count"] == 1
     assert execution["outcome"] == "success"
     assert execution["model"] == "stub-model"
+    assert execution["provider"] == "openai"
+    assert execution["context_sha256"]
+    assert execution["prompt_hashes"]["system_prompt_sha256"]
+    assert execution["payload_format"] == "r1_r5_v1"
+    stored_context = (directory / "coach_match" / "context.json").read_text(
+        encoding="utf-8"
+    )
+    parsed = MatchCoachingContext.model_validate_json(stored_context)
+    assert serialize_match_coaching_context(parsed) == stored_context
+    assert "evidence_id_pool" not in stored_context
+    sent = json.loads(provider.calls[0][1])
+    assert "evidence_id_pool" not in sent
+    assert "experiment_meta" not in sent
+    assert [row["alias"] for row in sent["evidence"]] == [
+        row.alias for row in parsed.evidence
+    ]
+    assert provider.calls[0][1] == serialize_coach_payload(parsed, "r1_r5_v1")
+    assert execution["payload_bytes"] == len(provider.calls[0][1].encode("utf-8"))
+    assert execution["payload_sha256"] == hashlib.sha256(
+        provider.calls[0][1].encode("utf-8")
+    ).hexdigest()
     assert (directory / "coach_match" / "report.json").read_bytes() == _report().encode(
         "utf-8"
     )
     stored = json.dumps(execution)
     assert provider.calls[0][0] not in stored
     assert provider.calls[0][1] not in stored
+
+
+def test_explicit_original_v1_is_the_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = _Stub(result=_report())
+
+    def fake_provider(**_kwargs: object) -> tuple[LLMProvider, str]:
+        return provider, "stub-model", "openai"
+
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.resolve_match_provider",
+        fake_provider,
+    )
+    raw_config = yaml.safe_load(default_config_path().read_text(encoding="utf-8"))
+    raw_config["coach"]["payload_format"] = "original_v1"
+    config_path = tmp_path / "original.yaml"
+    config_path.write_text(yaml.safe_dump(raw_config), encoding="utf-8")
+    directory = _analysis(tmp_path)
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.default_local_diagnostic_root",
+        lambda: tmp_path / "diagnostics",
+    )
+
+    result = runner.invoke(
+        app,
+        ["coach-match", str(directory), "--config", str(config_path), "--call-llm"],
+    )
+
+    assert result.exit_code == 0, result.stdout
+    execution = _execution(directory)
+    assert execution["payload_format"] == "original_v1"
+    stored_context = (directory / "coach_match" / "context.json").read_text(
+        encoding="utf-8"
+    )
+    assert provider.calls[0][1] == stored_context
+    assert "evidence_id_pool" not in provider.calls[0][1]
+    assert execution["payload_sha256"] == hashlib.sha256(
+        stored_context.encode("utf-8")
+    ).hexdigest()
+
+
+def test_id_pool_config_sends_compact_payload_and_persists_original_context(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = _Stub(result=_report())
+
+    def fake_provider(**_kwargs: object) -> tuple[LLMProvider, str]:
+        return provider, "stub-model", "openai"
+
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.resolve_match_provider",
+        fake_provider,
+    )
+    raw_config = yaml.safe_load(default_config_path().read_text(encoding="utf-8"))
+    raw_config["coach"]["payload_format"] = "id_pool_v1"
+    config_path = tmp_path / "id-pool.yaml"
+    config_path.write_text(yaml.safe_dump(raw_config), encoding="utf-8")
+    directory = _analysis(tmp_path)
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.default_local_diagnostic_root",
+        lambda: tmp_path / "diagnostics",
+    )
+
+    result = runner.invoke(
+        app,
+        ["coach-match", str(directory), "--config", str(config_path), "--call-llm"],
+    )
+
+    assert result.exit_code == 0, result.stdout
+    assert len(provider.calls) == 1
+    sent = json.loads(provider.calls[0][1])
+    assert sent["evidence_id_pool"]
+    execution = _execution(directory)
+    assert execution["payload_format"] == "id_pool_v1"
+    assert execution["payload_bytes"] == len(provider.calls[0][1].encode("utf-8"))
+    assert execution["payload_sha256"] == hashlib.sha256(
+        provider.calls[0][1].encode("utf-8")
+    ).hexdigest()
+    persisted = json.loads(
+        (directory / "coach_match" / "context.json").read_text(encoding="utf-8")
+    )
+    assert "evidence_id_pool" not in persisted
+    restored = decode_id_pool_payload(sent)
+    assert restored.model_dump(mode="json") == persisted
+
+
+def test_non_string_evidence_id_is_payload_invalid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = _analysis(tmp_path)
+    context = build_match_coaching_context(directory)
+    context.segments[0]["provenance"]["evidence_ids"] = [None]
+
+    def fake_build(*_args: object, **_kwargs: object) -> MatchCoachingContext:
+        return context
+
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.coach.match_shadow.build_match_coaching_context",
+        fake_build,
+    )
+    provider = _Stub(result=_report())
+    record = run_coach_match(
+        directory,
+        call_llm=True,
+        provider=provider,
+        provider_name="openai",
+        model="stub-model",
+        payload_format="id_pool_v1",
+    )
+
+    assert record.outcome == "payload_invalid"
+    assert record.call_count == 0
+    assert provider.calls == []
+    assert not (directory / "coach_match" / "report.json").exists()
+    execution = _execution(directory)
+    assert execution["outcome"] == "payload_invalid"
+    assert execution["payload_format"] == "id_pool_v1"
+    assert execution["call_count"] == 0
+    assert execution["payload_sha256"] is None
+    assert execution["context_sha256"]
+
+
+def test_prose_around_json_is_not_a_report(tmp_path: Path) -> None:
+    raw = (
+        "I'm checking the preserved match context before finalizing the grounded JSON.\n"
+        + _report()
+    )
+    directory = _analysis(tmp_path)
+    provider = _Stub(result=raw)
+
+    record = run_coach_match(
+        directory, call_llm=True, provider=provider, model="stub-model"
+    )
+
+    assert record.outcome == "report_invalid"
+    assert record.call_count == 1
+    assert len(provider.calls) == 1
+    assert not (directory / "coach_match" / "report.json").exists()
 
 
 @pytest.mark.parametrize(

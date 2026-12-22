@@ -13,6 +13,7 @@ from splatoon3_ai_coach.coach.llm_client import (
     LLMProvider,
     OllamaProvider,
     OpenAICompatibleProvider,
+    OpenAIProvider,
 )
 from splatoon3_ai_coach.config.models import CoachConfig
 from splatoon3_ai_coach.config.settings import CoachSettings
@@ -106,6 +107,7 @@ def build_llm_runs(
     also_baseline: bool,
     baseline_model_override: str | None,
     cursor_model_override: str | None = None,
+    openai_model_override: str | None = None,
 ) -> list[LlmRun]:
     """Build primary (+ optional Ollama baseline) runs. Never logs API keys."""
     ollama_base = settings.ollama_base_url or coach_cfg.ollama_base_url
@@ -126,6 +128,8 @@ def build_llm_runs(
         runs.append(_nvidia_run(coach_cfg, settings, nvidia_model_override))
     elif provider_name == "cursor":
         runs.append(_cursor_run(coach_cfg, settings, cursor_model_override))
+    elif provider_name == "openai":
+        runs.append(_openai_run(coach_cfg, settings, openai_model_override))
     else:  # pragma: no cover — normalize_coach_provider already validates
         raise ConfigError(f"Unsupported provider: {provider_name}")
 
@@ -172,6 +176,23 @@ def _nvidia_run(
             api_key=api_key,
             base_url=coach_cfg.openai_compatible_base_url,
             **_sampling(coach_cfg),
+        ),
+    )
+
+
+def _openai_run(
+    coach_cfg: CoachConfig, settings: CoachSettings, model_override: str | None
+) -> LlmRun:
+    """Direct OpenAI chat completions. One provider, no baseline run."""
+    api_key = _require_key(settings.openai_api_key, "openai", "S3_COACH_OPENAI_API_KEY")
+    model = model_override or coach_cfg.openai_model
+    return LlmRun(
+        label=model,
+        provider=OpenAIProvider(
+            model,
+            api_key=api_key,
+            base_url=coach_cfg.openai_base_url,
+            max_completion_tokens=coach_cfg.openai_max_completion_tokens,
         ),
     )
 

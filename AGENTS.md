@@ -15,11 +15,23 @@ Dependency direction is one-way:
 | Media | `media/` | Video decode, manifest read/write |
 | Extraction | `extraction/` | Optional change-triggered frame dumps (not used by analyze) |
 | Vision | `vision/` | Cadence frames → detectors → readings → fused state → `GameEvent` |
-| Analysis | `analysis/` | `GameSession`, metrics, scenarios, ScenarioContext |
+| Analysis | `analysis/` | `GameSession`, metrics, scenarios, ScenarioContext, and Game Flow (`analysis/game_flow/`, artifact `game_flow.json`) |
 | Coach | `coach/` | Evidence-constrained LLM coaching |
 | Review | `review/` | Local Review timeline screenshots → elapsed-clock evidence |
 | Alignment | `alignment/` | Declared Review import + gameplay analysis pair → Review remaining clock to gameplay video interval |
 | Capture | `capture/` | Acquisition boundary: capture packages (byte-identical artifacts + provenance) and versioned capture-contract gates |
+
+Game Flow is a deterministic layer inside `analysis/`. It sits between
+validated analysis evidence and coaching. It is not a new pipeline stage and
+not a `ScenarioContext` field. Its contract is
+`analysis/game_flow/GAME_FLOW_CONTRACT.md`. It references scenarios and events
+and does not regroup them, emit `GameEvent`s, or store coaching principles.
+Mode models may define mechanics-level situation labels, transitions, and
+sequences from evidence. A coaching principle may refer to a facet vector or
+to one of those labels. A principle does not create a Game Flow definition
+and does not require a named situation. During development, Game Flow is built
+by an offline command from stored artifacts and is not part of `analyze`
+(decision D2, D3; approved 2026-12-10).
 
 ### Future vision layers
 
@@ -120,16 +132,21 @@ special”, interpolated continuous state, or invented causal relationships.
 Do **not** emit player GameEvents or promote ready onsets to
 `SPECIAL_READY` / `SPECIAL_USED` GameEvents.
 
-Derive simple arithmetic in the coaching layer; leave unavailable evidence
-unavailable.
+Game Flow may compute documented mechanics-level arithmetic (counts,
+differences, durations, and which side leads from observed remaining counts)
+only when every input is present and the formula is in
+`GAME_FLOW_CONTRACT.md`. The coaching layer may format those values. Neither
+layer may encode judgments, fight quality, or causal conclusions. Unavailable
+inputs stay unavailable.
 
 ### Three-layer terminology
 
 | Layer | Role |
 |-------|------|
 | **Scenario** | Structural **ownership** via `event_ids` — what events belong here |
-| **ScenarioContext** | Deterministic **evidence** (timeline, map overlay + ink, splat, death lifecycle, roster, special, relations) |
-| **Coaching** | **Interpretation** / judgment of that evidence |
+| **ScenarioContext** | Deterministic **evidence** for one scenario (timeline, map overlay + ink, splat, death lifecycle, roster, special, relations) |
+| **Game Flow** | Deterministic **match trajectory** in game-mechanics vocabulary (phases, state segments, sequences, facet situations). No coaching principle and no judgment |
+| **Coaching** | **Interpretation** of Game Flow and evidence. v1 reads `CoachInput`. v2 reads `MatchCoachingContext` |
 
 Ownership rules:
 
@@ -245,6 +262,25 @@ Coaching consumes **one unit** at a time via `coach.coach_input.CoachInput`:
 
 `CoachInput` is evidence only — not good/bad play, advice, or fight quality.
 
+v1 continues to consume one `CoachInput` per unit. That path remains the
+production path until a later milestone authorized after the coaching
+evaluation gate. This amendment does not authorize that milestone.
+
+v2 consumes one `MatchCoachingContext` per match, built from Game Flow and
+coaching-allowed evidence. The preferred v2 call is one holistic LLM call per
+match. `MatchCoachingContext` is evidence and reviewed guidance only. It is
+not good or bad play, advice, or fight quality. The initial lens is
+`holistic` only. A later review lens is a data spec over that same context
+(required evidence, modes, knowledge, limitations) and does not add a
+pipeline. A separate LLM call for one lens is allowed only when the shared
+context exceeds the provider token budget, and that call uses the same
+statement validation (decision D15, approved 2026-12-10). No lens-specific
+pipeline is part of the initial implementation.
+
+The production match LLM view is `r1_r5_v1`: the frozen R1+R5 presentation of
+the ID-pool payload. Validation still uses the full stored
+`MatchCoachingContext`. `id_pool_v1` remains an explicit rollback.
+
 Prototype path (does not reopen evidence builders):
 
 ```text
@@ -354,6 +390,73 @@ Contract source of truth:
 
 Do not modify scenario grouping to satisfy coaching wording. Tests live in
 `tests/test_coach_evidence_contract.py`.
+
+### v2 statement levels
+
+The current one-unit pipeline keeps the evidence-contract rule that the model
+words authorized claims and does not create a new factual, causal, judgmental,
+or counterfactual claim. The rules below apply when the v2 match pipeline is
+implemented. They do not change the current prompt or validator.
+
+v2 statements declare a level. Citation validity, factual consistency,
+interpretation support, and coaching judgment are separate checks:
+
+- **Citation validity.** Every cited id exists and refers to an evidence item
+  whose kind is explicitly coaching-allowed. A missing or disallowed id fails
+  the statement.
+- **Factual consistency.** Numbers, times, counts, and state words match
+  citable fields of the cited items. A valid citation does not excuse a
+  contradictory value.
+- **Interpretation support.** A `supported_interpretation` cites the facts it
+  applies. When it relies on a coaching principle, it also cites an accepted
+  knowledge id or the mode mechanics description. A knowledge id never makes a
+  fact true and never defines Game Flow. A production practice-focus statement
+  cites an accepted knowledge entry (decision D13, approved 2026-12-10).
+- **Coaching judgment.** A judgment or counterfactual is allowed only as a
+  `supported_interpretation` or a `qualified_hypothesis`. These are not
+  observed facts.
+
+A causal conclusion is allowed only as a `qualified_hypothesis`, and only when
+all four of these hold:
+
+1. The statement cites the relevant observations.
+2. It states an explicit causal mechanism. Citing two events, or noting that
+   one followed the other, is not a mechanism. Temporal proximity alone is not
+   enough.
+3. The wording qualifies uncertainty.
+4. The hypothesis is not presented as an established fact.
+
+If the mechanism cannot be supported from the cited evidence and the mode
+mechanics, the statement describes the sequence and does not assert causation.
+
+Unobservable topics (special activation, teammate or opponent positions and
+actions, damage, who changed the objective, fight outcome, riding or carrying,
+match result, intent, gear) may appear only as limitations. In the future
+production v2 validator milestone, validation withholds the failing statement
+and does not rewrite it, and one withheld statement does not withhold the
+report. The current M4/shadow validator (`coach/match_report.py`, see
+`coach/MATCH_COACHING_CONTRACT.md` §5 and decision U1) has not implemented
+statement-level withholding yet; it rejects the whole report as
+`report_invalid` with no retry on any schema, alias, knowledge-id, or
+player-facing time failure.
+
+The whole report is withheld when the schema is still invalid after one
+schema-repair retry (decision D7, approved 2026-12-10). That retry applies to
+schema failure only. Pervasive fabrication may also withhold the report, but
+only under a definition and threshold approved separately before
+implementation. Until that definition exists, fabrication does not withhold
+the report; the failing statements are withheld individually (decision D6:
+principle approved 2026-12-10; threshold still open).
+
+### Gameplay evidence authorization
+
+A gameplay evidence kind may be used in coaching only when its registry entry
+sets `coaching_allowed` to true. Missing, null, or unrecognized authorization
+means not authorized. Presence in the registry, in a persisted artifact, or on
+`ScenarioContext` does not authorize consumption, and must not silently make a
+kind available to the LLM. Changing `coaching_allowed` is a reviewed contract
+change. This does not alter the Review evidence-pack rule above: Review and
+alignment evidence still need their own consumer allowlist.
 
 ## Terminology (do not mix these)
 

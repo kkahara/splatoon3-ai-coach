@@ -25,7 +25,6 @@ from public_site.errors import (
     BAD_SIZE,
     CAPACITY,
     EXPIRED,
-    SHARE_EXPIRED,
     GAME_LANGUAGE_UNDETERMINED,
     MAIL_FAILED,
     PAYMENT_NOT_REQUIRED,
@@ -33,6 +32,7 @@ from public_site.errors import (
     PAYMENT_WINDOW,
     PROBE_SIZE,
     RATE_LIMIT,
+    SHARE_EXPIRED,
     UPLOAD_MISMATCH,
     UPLOAD_MISSING,
     UPLOAD_UNFINISHED,
@@ -48,6 +48,7 @@ from public_site.limits import RateLimiter
 from public_site.localize import Translator, localize_result
 from public_site.media_probe import ProbeFacts, ProbeRejected, probe_file
 from public_site.models import (
+    CoachingPipeline,
     CreateSubmissionResponse,
     DisplayLocale,
     PresignedDownload,
@@ -86,6 +87,7 @@ from public_site.vouchers import (
 )
 
 if TYPE_CHECKING:
+    from public_site.match_localize import MatchBatchTranslator
     from public_site.recording_service import RecordingService
     from public_site.report_publisher import ReportPublisher
     from public_site.report_store import ReportStore
@@ -144,6 +146,7 @@ class SubmissionService:
         probe: Probe | None = None,
         accounts: AccountStore | None = None,
         translator: Translator | None = None,
+        batch_translator: MatchBatchTranslator | None = None,
         telemetry: TelemetryStore | None = None,
         payments: PaymentStore | None = None,
         checkout: CheckoutGateway | None = None,
@@ -160,6 +163,7 @@ class SubmissionService:
         database_url = getattr(accounts, "database_url", None)
         self.guest = GuestNotices(database_url) if database_url else None
         self.translator = translator
+        self.batch_translator = batch_translator
         self.telemetry = telemetry
         self.payments = payments
         self.checkout = checkout
@@ -169,6 +173,7 @@ class SubmissionService:
         self.vouchers = vouchers
         self.probe = probe or (lambda path: probe_file(path, settings))
         self._probe_locks = KeyedLocks()
+        self._localize_locks = KeyedLocks()
         self.limiter = RateLimiter(
             store,
             limit=settings.submissions_per_hour,
@@ -362,11 +367,19 @@ class SubmissionService:
         and nothing is re-analyzed or re-coached. When PostgreSQL holds a
         ``verified`` publication, that projection is authoritative even after
         the local analysis directory is cleared.
+
+        ``match_v2`` never uses the v1 moment loader. A missing or invalid match
+        report leaves ``match_report`` null without changing status or outcome.
         """
+        pipeline = _exposed_pipeline(submission)
         result = None
+        match_report = None
         coached = submission.outcome == "coached"
         if submission.status == "complete" and coached:
-            result = self._project_result(submission, locale)
+            if pipeline == "match_v2":
+                match_report = self._project_match_report(submission, locale)
+            else:
+                result = self._project_result(submission, locale)
         error = submission.error if submission.status in {"failed", "expired"} else None
         error_key = (
             "game_language_undetermined" if error == GAME_LANGUAGE_UNDETERMINED else None
@@ -386,9 +399,11 @@ class SubmissionService:
             error=error,
             error_key=error_key,
             outcome=submission.outcome,
+            coaching_pipeline=pipeline,
             match_seconds=_match_seconds(self.store.get_video(submission.id)),
             locale=locale,
             result=result,
+            match_report=match_report,
             payment_state=None if gate is None else gate.payment_state,
             voucher_state=None if gate is None else gate.voucher_state,
             voucher_failure_reason=None if gate is None else gate.voucher_failure_reason,
@@ -397,10 +412,184 @@ class SubmissionService:
             public_reference=None if gate is None else gate.public_reference,
         )
 
+    def _project_match_report(self, submission: Submission, locale: str = "en"):
+        """Load, sanitize, and localize a match-v2 report for players.
+
+        Durable English stays in the match envelope. Presentation maps
+        limitation codes, withholds alias-bearing prose, then localizes body
+        text with the same faithfulness and cache rules as unit_v1. Never
+        calls ``load_result`` or ``deserialize_result_projection``.
+        """
+        from public_site.match_localize import localize_public_match_report
+        from public_site.match_report_persist import (
+            load_match_report_from_disk,
+            load_match_report_from_envelope,
+        )
+        from public_site.match_report_public import (
+            apply_localized_limitations,
+            project_public_match_report,
+        )
+
+        published = None
+        internal = None
+        if self.report_store is not None:
+            published = self.report_store.get(submission.id)
+            if (
+                published is None
+                or published.publication_state != "verified"
+                or published.result_json is None
+            ):
+                return None
+            internal = load_match_report_from_envelope(published.result_json)
+        elif submission.analysis_dir:
+            internal = load_match_report_from_disk(Path(submission.analysis_dir))
+        if internal is None:
+            return None
+        # Canonical player English first for narrative fields. Limitations are
+        # re-applied for the request locale at the end so codes never reach the
+        # UI as English templates or raw tokens under non-English chrome.
+        public_en = project_public_match_report(internal, "en")
+        public_en = self._with_match_media_flags(submission, published, public_en)
+        if locale == "en":
+            return apply_localized_limitations(public_en, internal, "en")
+        if published is not None and self.report_store is not None:
+            return self._localize_published_match(
+                submission, published, internal, public_en, locale
+            )
+        analysis = Path(submission.analysis_dir) if submission.analysis_dir else None
+        localized = localize_public_match_report(
+            public_en,
+            locale,
+            analysis,
+            self.translator,
+            batch_translator=self.batch_translator,
+            lock_key=f"{submission.id}:{locale}",
+        )
+        localized = apply_localized_limitations(localized, internal, locale)
+        return self._with_match_media_flags(submission, published, localized)
+
+    def _localize_published_match(
+        self, submission: Submission, published, internal, public_en, locale: str
+    ):
+        """Serve from PG localized_cache or serialize one miss under KeyedLocks."""
+        from public_site.match_localize import (
+            apply_match_localized_cache,
+            extract_match_localized_cache,
+            localize_public_match_report,
+        )
+        from public_site.match_report_public import apply_localized_limitations
+        from splatoon3_ai_coach.coach.localization_ja import rules_identity
+
+        assert self.report_store is not None
+        ja_rules = rules_identity() if locale == "ja" else None
+
+        def _usable_cached(row):
+            cache = row.localized_cache.get(locale)
+            if not (isinstance(cache, dict) and bool(cache.get("entries"))):
+                return None, cache
+            if locale == "ja" and cache.get("rules") != ja_rules:
+                return None, cache
+            localized = apply_match_localized_cache(public_en, cache, locale)
+            localized = apply_localized_limitations(localized, internal, locale)
+            if not localized.prose_shows_english_original:
+                return self._with_match_media_flags(submission, row, localized), cache
+            return None, cache
+
+        hit, _ = _usable_cached(published)
+        if hit is not None:
+            return hit
+        lock_key = f"{submission.id}:{locale}"
+        with self._localize_locks.hold(lock_key):
+            latest = self.report_store.get(submission.id)
+            if latest is not None and latest.publication_state == "verified":
+                published = latest
+            hit, cache = _usable_cached(published)
+            if hit is not None:
+                return hit
+            seed = None
+            if isinstance(cache, dict) and (
+                locale != "ja" or cache.get("rules") == ja_rules
+            ):
+                raw = cache.get("entries")
+                seed = raw if isinstance(raw, dict) else None
+            analysis = (
+                Path(submission.analysis_dir) if submission.analysis_dir else None
+            )
+            localized = localize_public_match_report(
+                public_en,
+                locale,
+                analysis,
+                self.translator,
+                seed_cache=seed,
+                batch_translator=self.batch_translator,
+                lock_key=lock_key,
+            )
+            fragment = extract_match_localized_cache(public_en, localized, locale)
+            fragment_entries = fragment.get("entries")
+            if isinstance(fragment_entries, dict) and fragment_entries:
+                self.report_store.merge_localized_cache(
+                    submission.id,
+                    {locale: fragment},
+                    datetime.now(UTC),
+                )
+            localized = apply_localized_limitations(localized, internal, locale)
+            return self._with_match_media_flags(submission, published, localized)
+
+    def _with_match_media_flags(self, submission, published, report):
+        """Attach frame/clip flags from published assets or local analysis files."""
+        from public_site.match_media import (
+            apply_match_media_flags,
+            load_match_media_index,
+            media_flags_for_index,
+        )
+
+        analysis = Path(submission.analysis_dir) if submission.analysis_dir else None
+        index = load_match_media_index(analysis)
+        published_frames = None
+        published_clips = None
+        if (
+            published is not None
+            and self.report_store is not None
+            and published.publication_state == "verified"
+        ):
+            assets = self.report_store.list_active_media_assets(submission.id)
+            if assets:
+                published_frames = {
+                    asset.moment_index
+                    for asset in assets
+                    if asset.asset_type == "frame" and asset.moment_index is not None
+                }
+                published_clips = {
+                    asset.moment_index
+                    for asset in assets
+                    if asset.asset_type == "clip" and asset.moment_index is not None
+                }
+        if index is None and (
+            published_frames is not None or published_clips is not None
+        ):
+            flags = {
+                moment_index: {
+                    "video_time": None,
+                    "frame": moment_index in (published_frames or set()),
+                    "clip": moment_index in (published_clips or set()),
+                }
+                for moment_index in sorted(
+                    (published_frames or set()) | (published_clips or set())
+                )
+            }
+            return apply_match_media_flags(report, flags)
+        flags = media_flags_for_index(
+            analysis,
+            index,
+            published_frames=published_frames,
+            published_clips=published_clips,
+        )
+        return apply_match_media_flags(report, flags)
+
     def _project_result(
         self, submission: Submission, locale: DisplayLocale
     ):
-        """Load the coaching result from PostgreSQL when verified, else local disk."""
+        """Load the unit_v1 coaching result from PostgreSQL when verified, else disk."""
         from public_site.report_lifecycle import deserialize_result_projection
 
         if self.report_store is not None:
@@ -484,6 +673,19 @@ class SubmissionService:
         if submission.status != "complete" or not submission.analysis_dir:
             raise RequestRejected(404, "not found")
         analysis = Path(submission.analysis_dir)
+        if _exposed_pipeline(submission) == "match_v2":
+            from public_site.match_media import (
+                load_match_media_index,
+                match_media_entry_at,
+            )
+
+            entry = match_media_entry_at(load_match_media_index(analysis), index)
+            if entry is None:
+                raise RequestRejected(404, "not found")
+            path = clip_path(analysis, entry.safe_id)
+            if path is None or not path.is_file():
+                raise RequestRejected(404, "not found")
+            return path
         entries = ranked_entries(analysis)
         if index < 0 or index >= len(entries):
             raise RequestRejected(404, "not found")
@@ -508,7 +710,8 @@ class SubmissionService:
         """Resolve one moment media target after caller authorization.
 
         Publication states:
-        - ``verified``: PostgreSQL asset only (missing → 404).
+        - ``verified``: PostgreSQL asset when present; match_v2 may fall back to
+          local analysis files while they still exist (no R2 / before cleanup).
         - ``pending`` / ``publishing``: local fallback only when analysis exists.
         - ``blocked`` / ``delete_pending`` / ``deleted``: always 404.
         - no row / no report store: local fallback when analysis exists.
@@ -526,7 +729,14 @@ class SubmissionService:
                 if state in _NO_FALLBACK_STATES:
                     raise RequestRejected(404, "not found")
                 if state == "verified":
-                    return self._presigned_asset(submission.id, index, asset_type)
+                    asset = self.report_store.media_asset(
+                        submission.id, asset_type, index
+                    )
+                    if asset is not None:
+                        return self._presigned_from_asset(asset)
+                    if _exposed_pipeline(submission) == "match_v2":
+                        return self._local_media(submission, index, asset_type)
+                    raise RequestRejected(404, "not found")
                 if state in _LOCAL_FALLBACK_STATES:
                     return self._local_media(submission, index, asset_type)
                 raise RequestRejected(404, "not found")
@@ -539,6 +749,9 @@ class SubmissionService:
         asset = self.report_store.media_asset(submission_id, asset_type, index)
         if asset is None:
             raise RequestRejected(404, "not found")
+        return self._presigned_from_asset(asset)
+
+    def _presigned_from_asset(self, asset) -> PresignedMedia:
         ttl = self.settings.media_url_seconds or self.settings.upload_url_seconds
         download = self.media_storage.presign_get(
             asset.object_key,
@@ -574,6 +787,7 @@ class SubmissionService:
             self.recordings.send_admin_alerts(now)
         self._recover_ready()
         self._reconcile_report_cleanup(now)
+        self._expire_retained_artifacts(now)
         self._expire(now)
         self.retry_pending_confirmations(now)
         self.retry_notices(now)
@@ -582,15 +796,17 @@ class SubmissionService:
         """Finish orthogonal source/local cleanup for verified publications."""
         if self.report_store is None:
             return
+        from public_site.evidence_retention import (
+            evidence_blocks_local_cleanup,
+            source_video_retain_until,
+        )
         from public_site.report_lifecycle import reconcile_verified_cleanup
 
         for report in self.report_store.list_incomplete_cleanup():
             submission = self.store.get(report.submission_id)
-            analysis = (
-                Path(submission.analysis_dir)
-                if submission is not None and submission.analysis_dir
-                else None
-            )
+            removed_dir = None if submission is None else submission.analysis_dir
+            analysis = Path(removed_dir) if removed_dir else None
+            writer = None if self.reports is None else self.reports.writer
             result = reconcile_verified_cleanup(
                 self.report_store,
                 submission_id=report.submission_id,
@@ -599,16 +815,29 @@ class SubmissionService:
                 analysis_dir=analysis,
                 clear_analysis_dir=True,
                 now=now,
+                media_head=None if writer is None else writer.head,
+                source_retain_until=source_video_retain_until(
+                    self.settings.root, report.submission_id
+                ),
+                local_hold_reason=evidence_blocks_local_cleanup(
+                    self.settings.root, report.submission_id
+                ),
             )
             if (
                 result is not None
                 and result.local_cleanup_state == "completed"
-                and submission is not None
-                and submission.analysis_dir
+                and removed_dir
             ):
-                submission.analysis_dir = None
-                submission.updated_at = utc_now()
-                self.store.save_submission(submission)
+                self._clear_removed_analysis_dir(report.submission_id, removed_dir)
+
+    def _clear_removed_analysis_dir(self, submission_id: str, removed_dir: str) -> None:
+        """Clear one removed analysis path. Other job fields stay as stored."""
+
+        def clear(current: Submission) -> None:
+            if current.analysis_dir == removed_dir:
+                current.analysis_dir = None
+
+        self.store.update(submission_id, clear)
 
     def _persist(
         self,
@@ -1106,13 +1335,24 @@ class SubmissionService:
     def release_source_video(self, submission: Submission) -> None:
         """Delete the source video after a completed review is stored.
 
-        Dev mode or missing clips keep the file until retry or expiry. A delete error leaves ``object_key`` set so
-        the expiry sweep can try again. The coaching result stays available.
+        A sealed retention record keeps the file until its source-video clock.
+        Dev mode or missing clips keep the file until retry or expiry. A delete
+        error leaves ``object_key`` set so the expiry sweep can try again. The
+        coaching result stays available.
         """
+        if self._source_video_held(submission.id):
+            return
         if self.settings.dev_mode:
             return
-        if submission.analysis_dir and missing_clips(Path(submission.analysis_dir)):
-            return
+        if submission.analysis_dir:
+            analysis = Path(submission.analysis_dir)
+            if _exposed_pipeline(submission) == "match_v2":
+                from public_site.match_media import missing_match_clips
+
+                if missing_match_clips(analysis):
+                    return
+            elif missing_clips(analysis):
+                return
         video = self.store.get_video(submission.id)
         if video is None or not video.object_key:
             return
@@ -1120,6 +1360,46 @@ class SubmissionService:
             return
         video.object_key = ""
         self.store.save_video(video)
+        self._note_source_video_cleanup(submission.id, "removed")
+
+    def _source_video_held(self, submission_id: str) -> bool:
+        """True while the newest source-video retention deadline is still ahead."""
+        from public_site.evidence_retention import source_video_retain_until
+
+        until = source_video_retain_until(self.settings.root, submission_id)
+        return until is not None and until > datetime.now(UTC)
+
+    def _expire_retained_artifacts(self, now: datetime) -> None:
+        """Drop expired evidence copies and source videos. Records stay."""
+        from public_site.evidence_retention import (
+            expire_retained_files,
+            submissions_due_for_source_cleanup,
+        )
+
+        expire_retained_files(self.settings.root, now)
+        due = submissions_due_for_source_cleanup(self.settings.root, now)
+        for submission_id in due:
+            self._expire_retained_source(submission_id)
+
+    def _expire_retained_source(self, submission_id: str) -> None:
+        video = self.store.get_video(submission_id)
+        if video is None or not video.object_key:
+            self._note_source_video_cleanup(submission_id, "already_absent")
+            return
+        if not self._delete_source(video):
+            return
+        video.object_key = ""
+        self.store.save_video(video)
+        self._note_source_video_cleanup(submission_id, "removed")
+
+    def _note_source_video_cleanup(
+        self, submission_id: str, outcome: Literal["removed", "already_absent"]
+    ) -> None:
+        from public_site.evidence_retention import note_source_video_cleanup
+
+        note_source_video_cleanup(
+            self.settings.root, submission_id, datetime.now(UTC), outcome
+        )
 
     def _delete_source(self, video: VideoInput) -> bool:
         try:
@@ -1151,6 +1431,21 @@ class SubmissionService:
         if submission.status != "complete" or not submission.analysis_dir:
             return None
         analysis = Path(submission.analysis_dir)
+        if _exposed_pipeline(submission) == "match_v2":
+            from public_site.match_media import (
+                load_match_media_index,
+                match_media_entry_at,
+            )
+
+            entry = match_media_entry_at(load_match_media_index(analysis), index)
+            if entry is None:
+                return None
+            dest = frame_path(analysis, entry.safe_id)
+            if dest is None:
+                return None
+            if not dest.is_file():
+                self._fill_frames(submission)
+            return dest if dest.is_file() else None
         entries = ranked_entries(analysis)
         if index < 0 or index >= len(entries):
             return None
@@ -1166,7 +1461,23 @@ class SubmissionService:
         if not submission.analysis_dir:
             return
         analysis = Path(submission.analysis_dir)
-        if not missing_frames(analysis) and not missing_clips(analysis):
+        match_pipeline = _exposed_pipeline(submission) == "match_v2"
+        if match_pipeline:
+            from public_site.match_media import missing_match_clips
+
+            if not missing_match_clips(analysis):
+                # Still fill missing frames when clips exist but a still does not.
+                from public_site.match_media import (
+                    has_frame,
+                    load_match_media_index,
+                )
+
+                index = load_match_media_index(analysis)
+                if index is None or all(
+                    has_frame(analysis, entry.safe_id) for entry in index.entries
+                ):
+                    return
+        elif not missing_frames(analysis) and not missing_clips(analysis):
             return
         video = self.store.get_video(submission.id)
         if video is None or not video.object_key:
@@ -1183,8 +1494,13 @@ class SubmissionService:
             return
         before = _media_count(analysis)
         try:
-            extract_clips(analysis, path, submission_id=submission.id)
-            extract_frames(analysis, path, submission_id=submission.id)
+            if match_pipeline:
+                from public_site.match_media import extract_match_media
+
+                extract_match_media(analysis, path, submission_id=submission.id)
+            else:
+                extract_clips(analysis, path, submission_id=submission.id)
+                extract_frames(analysis, path, submission_id=submission.id)
             self.release_source_video(submission)
         finally:
             if temporary and path.is_file():
@@ -2036,6 +2352,13 @@ def _queued_handoff_pending(gate: SubmissionGate) -> bool:
         and gate.uploaded
         and gate.payment_state in {"paid", "not_required"}
     )
+
+
+def _exposed_pipeline(submission: Submission) -> CoachingPipeline:
+    """Public pipeline for one submission. Legacy null pins are unit_v1."""
+    if submission.coaching_pipeline == "match_v2":
+        return "match_v2"
+    return "unit_v1"
 
 
 def _match_seconds(video: object) -> int | None:

@@ -32,15 +32,17 @@ from public_site.errors import (
     UPLOAD_UNFINISHED,
 )
 from public_site.frames import extract_frames, ffmpeg_argv, frame_seek, moment_seek
+from public_site.match_report_persist import MATCH_PROJECTION, is_match_envelope
 from public_site.media_probe import ProbeFacts, ProbeRejected, interpret_probe
 from public_site.models import Submission
+from public_site.report_publisher import ReportPublisher
 from public_site.results import load_result
 from public_site.s3sign import presign
 from public_site.settings import PublicSettings
-from public_site.share_page import review_html
+from public_site.share_page import MATCH_COACHING, review_html
 from public_site.storage import LocalStorage, R2Storage
 from public_site.store import PublicStore, add_days, utc_now
-from public_site.worker import PublicWorker
+from public_site.worker import PublicWorker, pin_coach_pipeline
 from typer.testing import CliRunner
 
 from splatoon3_ai_coach.cli.analyze import GAME_LANGUAGE_UNDETERMINED_EXIT_CODE
@@ -319,6 +321,8 @@ def test_public_view_hides_internal_fields(tmp_path: Path) -> None:
     body = response.json()
     assert body["status"] == "complete"
     assert body["display_name"] == "Rin"
+    assert body["coaching_pipeline"] == "unit_v1"
+    assert body["match_report"] is None
     moment = body["result"]["moments"][0]
     assert moment["statements"] == [STATEMENT]
     assert moment["video_time"] == 72.5
@@ -779,6 +783,960 @@ def test_coached_submission_records_coached_outcome(tmp_path: Path) -> None:
     assert stored.outcome == "coached"
 
 
+def _pipeline_commands(calls: list[list[str]]) -> list[str]:
+    """Coaching commands in invocation order. One argv contributes one name."""
+    names = ("analyze", "coach-inputs", "coach-prototype", "coach-match")
+    found: list[str] = []
+    for argv in calls:
+        found.extend(name for name in names if name in argv)
+    return found
+
+
+def _match_execution(
+    *,
+    outcome: str = "success",
+    call_count: int = 1,
+) -> dict[str, object]:
+    return {
+        "prompt_version": "coach_match_system.txt",
+        "prompt_hashes": None,
+        "model": None,
+        "call_count": call_count,
+        "outcome": outcome,
+    }
+
+
+def _valid_match_report() -> dict[str, object]:
+    return {
+        "report_schema_version": "m4d-1",
+        "match_summary": "Summary.",
+        "key_moments": [],
+        "strengths": [],
+        "improvement_opportunity": None,
+        "supporting_evidence": [],
+        "next_match_advice": [],
+        "knowledge_ids": [],
+        "knowledge_grounding": "none",
+        "limitations": [],
+        "lens": "holistic",
+    }
+
+
+def _coach_match_run(
+    calls: list[list[str]],
+    *,
+    code: int = 0,
+    execution: dict[str, object] | None = None,
+    report: bool = False,
+) -> Callable[[list[str]], int]:
+    """Record every argv and, on coach-match, plant the requested artifacts."""
+
+    def run(argv: list[str]) -> int:
+        calls.append(argv)
+        if "coach-match" not in argv:
+            return 0
+        analysis = Path(argv[argv.index("coach-match") + 1])
+        folder = analysis / "coach_match"
+        folder.mkdir(parents=True, exist_ok=True)
+        if execution is not None:
+            (folder / "execution.json").write_text(
+                json.dumps(execution), encoding="utf-8"
+            )
+        if report:
+            (folder / "report.json").write_text(
+                json.dumps(_valid_match_report()), encoding="utf-8"
+            )
+            (folder / "context.json").write_text(
+                json.dumps(_valid_match_context()), encoding="utf-8"
+            )
+        return code
+
+    return run
+
+
+def _valid_match_context() -> dict[str, object]:
+    return {
+        "analysis_id": "test",
+        "battle_mode_id": "rainmaker",
+        "stage_id": None,
+        "game_flow_sha256": "abc",
+        "match": {},
+        "evidence": [],
+    }
+
+
+def _drive(client: TestClient) -> Submission:
+    created = _create(client)
+    token = _put(client, created)
+    client.post(f"/api/submissions/{token}/uploaded")
+    client.app.state.worker.pump()
+    client.app.state.worker.join()
+    stored = client.app.state.store.list_submissions()[0]
+    assert stored.analysis_dir
+    return stored
+
+
+def test_unit_v1_runs_inputs_then_prototype_and_never_coach_match(
+    tmp_path: Path,
+) -> None:
+    calls: list[list[str]] = []
+
+    def run(argv: list[str]) -> int:
+        calls.append(argv)
+        return _finish_coaching(argv)
+
+    client = _client(tmp_path, run_command=run)
+    stored = _drive(client)
+    assert stored.status == "complete"
+    assert stored.outcome == "coached"
+    assert _pipeline_commands(calls) == [
+        "analyze",
+        "coach-inputs",
+        "coach-prototype",
+    ]
+    prototype = next(argv for argv in calls if "coach-prototype" in argv)
+    assert "--call-llm" in prototype
+    assert "--config" in prototype
+
+
+def test_match_v2_runs_one_coach_match_and_skips_v1_coaching(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        llm_provider="cursor",
+        run_command=_coach_match_run(
+            calls,
+            execution=_match_execution(),
+            report=True,
+        ),
+    )
+    stored = _drive(client)
+    assert stored.status == "complete"
+    assert _pipeline_commands(calls) == ["analyze", "coach-match"]
+    match = next(argv for argv in calls if "coach-match" in argv)
+    assert match.count("coach-match") == 1
+    config_at = match.index("--config")
+    assert match[config_at + 1] == str(client.app.state.settings.config_path)
+    assert match[config_at + 2 :] == [
+        "--call-llm",
+        "--provider",
+        "cursor",
+        "--no-local-diagnostics",
+    ]
+
+
+def test_match_v2_report_invalid_fails_even_with_a_report(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls,
+            execution=_match_execution(outcome="report_invalid"),
+            report=True,
+        ),
+    )
+    stored = _drive(client)
+    assert stored.status == "failed"
+    assert stored.error == COACHING_FAILED
+    assert stored.outcome is None
+    assert _pipeline_commands(calls) == ["analyze", "coach-match"]
+    assert (Path(stored.analysis_dir) / "coach_match" / "report.json").is_file()
+
+
+def test_match_v2_success_completes_without_v1_publication(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+
+    def forbid_load(*_args, **_kwargs) -> None:
+        raise AssertionError("load_result")
+
+    def forbid_publish(*_args, **_kwargs) -> bool:
+        raise AssertionError("publish")
+
+    monkeypatch.setattr("public_site.results.load_result", forbid_load)
+    monkeypatch.setattr(PublicWorker, "_publish_ready", forbid_publish)
+    monkeypatch.setattr(ReportPublisher, "publish_now", forbid_publish)
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls,
+            execution=_match_execution(),
+            report=True,
+        ),
+    )
+    stored = _drive(client)
+    analysis = Path(stored.analysis_dir)
+    assert stored.status == "complete"
+    assert stored.outcome == "coached"
+    assert stored.step == "ready"
+    assert stored.error is None
+    assert _pipeline_commands(calls) == ["analyze", "coach-match"]
+    assert "--provider" not in next(argv for argv in calls if "coach-match" in argv)
+    assert not (analysis / ".pipeline_ready.json").is_file()
+    assert not (analysis / "coach_inputs").exists()
+    assert not (analysis / "coach_prototype").exists()
+
+
+@pytest.mark.parametrize(
+    ("execution", "report", "code"),
+    [
+        (None, True, 0),
+        (_match_execution(), False, 0),
+        (_match_execution(), True, 1),
+        (_match_execution(call_count=0), True, 0),
+        (_match_execution(call_count=2), True, 0),
+        (_match_execution(outcome="provider_error"), True, 0),
+        (_match_execution(outcome="prompt_version_mismatch"), True, 0),
+    ],
+)
+def test_match_v2_rejects_an_unsuccessful_execution(
+    tmp_path: Path,
+    execution: dict[str, object] | None,
+    report: bool,
+    code: int,
+) -> None:
+    calls: list[list[str]] = []
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls, code=code, execution=execution, report=report
+        ),
+    )
+    stored = _drive(client)
+    assert stored.status == "failed"
+    assert stored.error == COACHING_FAILED
+    assert stored.outcome is None
+    assert _pipeline_commands(calls) == ["analyze", "coach-match"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, "unit_v1"),
+        ("unit_v1", "unit_v1"),
+        ("match_v2", "match_v2"),
+        ("match-v2", "unit_v1"),
+        ("", "unit_v1"),
+    ],
+)
+def test_pin_coach_pipeline_fails_closed(
+    raw: str | None, expected: str
+) -> None:
+    assert pin_coach_pipeline(raw) == expected
+
+
+def test_execution_pins_pipeline_and_survives_setting_change(
+    tmp_path: Path,
+) -> None:
+    calls: list[list[str]] = []
+    planted = _coach_match_run(
+        calls, execution=_match_execution(), report=True
+    )
+    client = _client(tmp_path, coach_pipeline="match_v2", run_command=planted)
+
+    def flip_settings(argv: list[str]) -> int:
+        code = planted(argv)
+        if "analyze" in argv:
+            # Pin already happened before analyze; flipping settings must not switch.
+            object.__setattr__(client.app.state.settings, "coach_pipeline", "unit_v1")
+        return code
+
+    client.app.state.worker._run = analyze_detects(  # type: ignore[method-assign]
+        flip_settings, language=FAKE_DETECTED_LANGUAGE
+    )
+    stored = _drive(client)
+    assert stored.status == "complete"
+    assert stored.coaching_pipeline == "match_v2"
+    assert client.app.state.settings.coach_pipeline == "unit_v1"
+    assert _pipeline_commands(calls) == ["analyze", "coach-match"]
+
+
+def test_default_execution_pins_unit_v1(tmp_path: Path) -> None:
+    client = _client(tmp_path, run_command=_finish_coaching)
+    stored = _drive(client)
+    assert stored.status == "complete"
+    assert stored.coaching_pipeline == "unit_v1"
+
+
+def test_requeue_clears_pipeline_and_repins_from_settings(tmp_path: Path) -> None:
+    first_calls: list[list[str]] = []
+    second_calls: list[list[str]] = []
+
+    def fail_match(argv: list[str]) -> int:
+        first_calls.append(argv)
+        return 1 if "coach-match" in argv else 0
+
+    client = _client(tmp_path, coach_pipeline="match_v2", run_command=fail_match)
+    stored = _drive(client)
+    assert stored.status == "failed"
+    assert stored.coaching_pipeline == "match_v2"
+    assert stored.analysis_dir is not None
+    assert _pipeline_commands(first_calls) == ["analyze", "coach-match"]
+
+    object.__setattr__(client.app.state.settings, "coach_pipeline", "unit_v1")
+    queued = client.app.state.store.requeue_failed(stored.id, utc_now())
+    assert queued is not None
+    assert queued.status == "queued"
+    assert queued.coaching_pipeline is None
+    assert queued.outcome is None
+    assert queued.analysis_dir is None
+
+    def second_run(argv: list[str]) -> int:
+        second_calls.append(argv)
+        return _finish_coaching(argv)
+
+    client.app.state.worker._run = analyze_detects(  # type: ignore[method-assign]
+        second_run, language=FAKE_DETECTED_LANGUAGE
+    )
+    client.app.state.worker.pump()
+    client.app.state.worker.join()
+    again = client.app.state.store.get(stored.id)
+    assert again is not None
+    assert again.status == "complete"
+    assert again.coaching_pipeline == "unit_v1"
+    assert _pipeline_commands(second_calls) == [
+        "analyze",
+        "coach-inputs",
+        "coach-prototype",
+    ]
+
+
+class _FakeMatchReportStore:
+    """In-memory ReportStore stand-in for match durable-commit worker tests."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.fail = fail
+        self.commits = 0
+        self.r2_uploads = 0
+        self.row: dict[str, object] | None = None
+        self.generation = 0
+
+    def ensure_match_pending(self, submission_id: str, **_kwargs):
+        self.row = {
+            "submission_id": submission_id,
+            "publication_state": "pending",
+            "storage_provider": "postgres",
+            "bucket": None,
+            "bundle_key": None,
+            "bundle_sha256": None,
+            "result_json": None,
+            "attempt_run_id": None,
+            "attempt_generation": self.generation,
+        }
+        return self._as_report()
+
+    def lease_attempt(self, submission_id: str, attempt_run_id: str, lease_until, now):
+        from public_site.report_store import LeaseGrant
+
+        self.generation += 1
+        assert self.row is not None
+        self.row["attempt_run_id"] = attempt_run_id
+        self.row["attempt_generation"] = self.generation
+        self.row["attempt_lease_until"] = lease_until
+        self.row["publication_state"] = "publishing"
+        return LeaseGrant(
+            attempt_run_id=attempt_run_id,
+            generation=self.generation,
+            lease_until=lease_until,
+        )
+
+    def commit_match_verified(self, submission_id: str, **kwargs):
+        self.commits += 1
+        if self.fail:
+            raise RuntimeError("postgres unavailable")
+        assert self.row is not None
+        assert kwargs["run_id"] == self.row["attempt_run_id"]
+        assert kwargs["generation"] == self.row["attempt_generation"]
+        assert kwargs["moment_count"] == 0
+        assert is_match_envelope(kwargs["result_json"])
+        self.row.update(
+            {
+                "active_run_id": kwargs["run_id"],
+                "attempt_run_id": None,
+                "attempt_lease_until": None,
+                "storage_provider": "postgres",
+                "bucket": None,
+                "bundle_key": None,
+                "bundle_sha256": None,
+                "outcome": kwargs["outcome"],
+                "moment_count": 0,
+                "result_json": dict(kwargs["result_json"]),
+                "publication_state": "verified",
+            }
+        )
+        return self._as_report()
+
+    def get(self, submission_id: str):
+        if self.row is None or self.row["submission_id"] != submission_id:
+            return None
+        return self._as_report()
+
+    def list_active_media_assets(self, submission_id: str):
+        return []
+
+    def media_asset(self, submission_id: str, asset_type: str, moment_index: int):
+        return None
+
+    def register_match_media_assets(self, submission_id: str, **_kwargs) -> None:
+        return None
+
+    def _as_report(self):
+        from types import SimpleNamespace
+
+        assert self.row is not None
+        return SimpleNamespace(**self.row)
+
+
+def test_match_v2_completes_after_durable_commit(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    store = _FakeMatchReportStore()
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls, execution=_match_execution(), report=True
+        ),
+    )
+    client.app.state.service.report_store = store
+    stored = _drive(client)
+    assert stored.status == "complete"
+    assert stored.outcome == "coached"
+    assert store.commits == 1
+    assert store.r2_uploads == 0
+    assert store.row is not None
+    assert store.row["storage_provider"] == "postgres"
+    assert store.row["bucket"] is None
+    assert store.row["bundle_key"] is None
+    assert is_match_envelope(store.row["result_json"])
+    assert store.row["result_json"]["projection"] == MATCH_PROJECTION
+    video = client.app.state.store.get_video(stored.id)
+    assert video is not None
+    # Dev mode keeps the source; completion still released ownership normally.
+    assert stored.status == "complete"
+
+
+def test_match_v2_commit_failure_does_not_complete_or_notice(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[list[str]] = []
+    notices: list[str] = []
+    releases: list[str] = []
+    store = _FakeMatchReportStore(fail=True)
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls, execution=_match_execution(), report=True
+        ),
+    )
+    client.app.state.service.report_store = store
+    monkeypatch.setattr(
+        client.app.state.service,
+        "note_terminal",
+        lambda submission, kind: notices.append(kind),
+    )
+    monkeypatch.setattr(
+        client.app.state.service,
+        "release_source_video",
+        lambda submission: releases.append(submission.id),
+    )
+    stored = _drive(client)
+    assert stored.status == "failed"
+    assert stored.error == COACHING_FAILED
+    assert stored.outcome is None
+    assert store.commits == 1
+    assert "ready" not in notices
+    assert releases == []
+
+
+_NO_PUBLISHED = object()
+
+
+def _project_match_submission(
+    tmp_path: Path,
+    *,
+    pipeline: str | None,
+    report_store=None,
+    analysis_dir: Path | None = None,
+    result_json: object = _NO_PUBLISHED,
+    publication_state: str = "verified",
+):
+    """Build a complete coached submission and return ``service.project`` output."""
+    from public_site.models import Submission
+    from public_site.notices import NoticeSender
+    from public_site.service import SubmissionService
+    from public_site.storage import LocalStorage
+
+    root = tmp_path / "public"
+    root.mkdir(parents=True, exist_ok=True)
+    store = PublicStore(root)
+    stamp = utc_now()
+    submission = Submission(
+        id="a" * 32,
+        access_token_hash="b" * 64,
+        created_at=stamp,
+        updated_at=stamp,
+        expires_at=add_days(stamp, 7),
+        status="complete",
+        step="ready",
+        outcome="coached",
+        coaching_pipeline=pipeline,  # type: ignore[arg-type]
+        analysis_dir=str(analysis_dir) if analysis_dir is not None else None,
+    )
+    store.save_submission(submission)
+    settings = _settings(tmp_path)
+    service = SubmissionService(
+        settings, store, LocalStorage(root / "objects"), NoticeSender(settings)
+    )
+    if report_store is not None:
+        service.report_store = report_store
+    elif result_json is not _NO_PUBLISHED:
+        if isinstance(result_json, dict) or result_json is None:
+            payload = result_json
+        else:
+            payload = None
+        service.report_store = _StaticPublishedStore(
+            result_json=payload, publication_state=publication_state
+        )
+    return service.project(submission, "en"), submission, service
+
+
+class _StaticPublishedStore:
+    """Minimal published-report stand-in for projection tests."""
+
+    def __init__(
+        self,
+        *,
+        result_json: dict | None,
+        publication_state: str = "verified",
+        localized_cache: dict | None = None,
+    ) -> None:
+        self.result_json = result_json
+        self.publication_state = publication_state
+        self.localized_cache = localized_cache if localized_cache is not None else {}
+        self.merged: list[dict] = []
+
+    def get(self, submission_id: str):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(
+            submission_id=submission_id,
+            publication_state=self.publication_state,
+            result_json=self.result_json,
+            localized_cache=self.localized_cache,
+        )
+
+    def merge_localized_cache(self, submission_id: str, entries: dict, now) -> None:
+        self.merged.append(dict(entries))
+        for locale, fragment in entries.items():
+            existing = self.localized_cache.get(locale)
+            if not isinstance(existing, dict):
+                existing = {"entries": {}}
+            current = dict(existing.get("entries") or {})
+            incoming = fragment.get("entries") if isinstance(fragment, dict) else {}
+            if isinstance(incoming, dict):
+                current.update(incoming)
+            stored: dict[str, object] = {"entries": current}
+            rules = fragment.get("rules") if isinstance(fragment, dict) else None
+            if not isinstance(rules, str) and isinstance(existing, dict):
+                rules = existing.get("rules")
+            if isinstance(rules, str):
+                stored["rules"] = rules
+            self.localized_cache[locale] = stored
+
+    def list_active_media_assets(self, submission_id: str):
+        return []
+
+    def media_asset(self, submission_id: str, asset_type: str, moment_index: int):
+        return None
+
+
+def test_match_v2_api_localizes_body_and_caches_without_rewriting_envelope(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = {
+        **_valid_match_report(),
+        "match_summary": "Hold mid and rotate.",
+        "limitations": ["match_result_unavailable"],
+        "supporting_evidence": ["E1"],
+    }
+    envelope = {"projection": MATCH_PROJECTION, "report": report}
+    monkeypatch.setattr(
+        "public_site.results.load_result",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_result")),
+    )
+    monkeypatch.setattr(
+        "public_site.report_lifecycle.deserialize_result_projection",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("deserialize_result_projection")
+        ),
+    )
+
+    class _BodyTranslator:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def __call__(self, text: str, locale: str = "ja") -> str:
+            self.calls.append(text)
+            return f"（訳）{text}"
+
+    translator = _BodyTranslator()
+    store = _StaticPublishedStore(result_json=envelope)
+    view, submission, service = _project_match_submission(
+        tmp_path,
+        pipeline="match_v2",
+        report_store=store,
+    )
+    service.translator = translator
+    japanese = service.project(submission, "ja")
+    assert japanese.match_report is not None
+    assert japanese.match_report.match_summary == "（訳）Hold mid and rotate."
+    assert japanese.match_report.limitations == [
+        "この録画からは試合結果を確認できません。"
+    ]
+    assert "match_result_unavailable" not in str(japanese.match_report.model_dump())
+    assert "E1" not in str(japanese.match_report.model_dump())
+    assert store.merged
+    assert "Hold mid and rotate." in translator.calls
+    unavailable = "The match result is not available from this recording."
+    assert unavailable not in translator.calls
+    # Durable envelope stays English.
+    assert store.result_json["report"]["match_summary"] == "Hold mid and rotate."
+    # Cache hit avoids the translator.
+    translator.calls.clear()
+    again = service.project(submission, "ja")
+    assert again.match_report is not None
+    assert again.match_report.match_summary == "（訳）Hold mid and rotate."
+    assert translator.calls == []
+
+
+def test_match_v2_api_fills_japanese_sentences_missing_from_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    summary = "Hold mid and rotate."
+    moment = "The team reached an advantage with four players against three."
+    report = {
+        **_valid_match_report(),
+        "match_summary": summary,
+        "supporting_evidence": ["E1"],
+        "key_moments": [
+            {"text": moment, "role": "observation", "evidence_aliases": ["E1"]},
+        ],
+    }
+    envelope = {"projection": MATCH_PROJECTION, "report": report}
+    monkeypatch.setattr(
+        "public_site.results.load_result",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_result")),
+    )
+    monkeypatch.setattr(
+        "public_site.report_lifecycle.deserialize_result_projection",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("deserialize_result_projection")
+        ),
+    )
+    from public_site.match_localize import _entry_key
+
+    from splatoon3_ai_coach.coach.localization_ja import rules_identity
+
+    class _BodyTranslator:
+        def __init__(self) -> None:
+            self.calls: list[str] = []
+
+        def __call__(self, text: str, locale: str = "ja") -> str:
+            self.calls.append(text)
+            return f"（訳）{text}"
+
+    translator = _BodyTranslator()
+    store = _StaticPublishedStore(
+        result_json=envelope,
+        localized_cache={
+            "ja": {
+                "rules": rules_identity(),
+                "entries": {
+                    _entry_key(summary, "ja"): {
+                        "en": summary,
+                        "ja": f"（訳）{summary}",
+                    }
+                },
+            }
+        },
+    )
+    _view, submission, service = _project_match_submission(
+        tmp_path,
+        pipeline="match_v2",
+        report_store=store,
+    )
+    service.translator = translator
+    japanese = service.project(submission, "ja")
+    assert japanese.match_report is not None
+    assert japanese.match_report.match_summary == f"（訳）{summary}"
+    assert japanese.match_report.key_moments[0].text == f"（訳）{moment}"
+    assert japanese.match_report.prose_shows_english_original is False
+    assert translator.calls == [moment]
+    translator.calls.clear()
+    again = service.project(submission, "ja")
+    assert again.match_report is not None
+    assert again.match_report.key_moments[0].text == f"（訳）{moment}"
+    assert translator.calls == []
+
+
+def test_match_v2_api_withholds_aliases_and_maps_limitation_codes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = {
+        **_valid_match_report(),
+        "match_summary": "Hold after E20.",
+        "key_moments": [
+            {
+                "text": "You contested the zone.",
+                "role": "observation",
+                "evidence_aliases": ["E20"],
+            },
+            {
+                "text": "Then E298 flipped.",
+                "role": "interpretation",
+                "evidence_aliases": ["E298"],
+            },
+        ],
+        "limitations": ["match_result_unavailable"],
+        "supporting_evidence": ["E20", "E298"],
+    }
+    envelope = {"projection": MATCH_PROJECTION, "report": report}
+    monkeypatch.setattr(
+        "public_site.results.load_result",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_result")),
+    )
+    monkeypatch.setattr(
+        "public_site.report_lifecycle.deserialize_result_projection",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("deserialize_result_projection")
+        ),
+    )
+    view, _, _ = _project_match_submission(
+        tmp_path,
+        pipeline="match_v2",
+        result_json=envelope,
+    )
+    assert view.match_report is not None
+    payload = view.match_report.model_dump(mode="json")
+    assert payload["match_summary"] == ""
+    assert payload["key_moments"] == [
+        {
+            "text": "You contested the zone.",
+            "role": "observation",
+            "frame": False,
+            "clip": False,
+            "video_time": None,
+        }
+    ]
+    assert payload["limitations"] == [
+        "The match result is not available from this recording."
+    ]
+    serialized = str(payload)
+    assert "E20" not in serialized
+    assert "E298" not in serialized
+    assert "match_result_unavailable" not in serialized
+    assert "supporting_evidence" not in payload
+
+
+def test_match_v2_api_serves_durable_report_after_analysis_cleanup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = _valid_match_report()
+    envelope = {"projection": MATCH_PROJECTION, "report": report}
+    analysis = tmp_path / "analysis" / ("a" * 32)
+    analysis.mkdir(parents=True)
+    (analysis / "coach_match").mkdir()
+    # Poison disk so a fallback would fail or diverge.
+    (analysis / "coach_match" / "report.json").write_text(
+        '{"report_schema_version":"m4d-1"}', encoding="utf-8"
+    )
+    monkeypatch.setattr(
+        "public_site.results.load_result",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_result")),
+    )
+    monkeypatch.setattr(
+        "public_site.report_lifecycle.deserialize_result_projection",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("deserialize_result_projection")
+        ),
+    )
+    _view, submission, service = _project_match_submission(
+        tmp_path,
+        pipeline="match_v2",
+        result_json=envelope,
+        analysis_dir=analysis,
+    )
+    # Clear analysis so the project must use the durable store only.
+    submission.analysis_dir = None
+    view = service.project(submission, "en")
+    assert view.coaching_pipeline == "match_v2"
+    assert view.result is None
+    assert view.match_report is not None
+    # Player projection omits internal alias/knowledge fields.
+    assert view.match_report.model_dump(mode="json") == {
+        "report_schema_version": "m4d-1",
+        "match_summary": "Summary.",
+        "key_moments": [],
+        "strengths": [],
+        "improvement_opportunity": None,
+        "next_match_advice": [],
+        "limitations": [],
+        "lens": "holistic",
+        "prose_shows_english_original": False,
+    }
+    assert view.status == "complete"
+    assert view.outcome == "coached"
+
+
+def test_match_v2_api_fail_closed_cases(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "public_site.results.load_result",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_result")),
+    )
+    monkeypatch.setattr(
+        "public_site.report_lifecycle.deserialize_result_projection",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("deserialize_result_projection")
+        ),
+    )
+    class _MissingStore:
+        def get(self, _submission_id: str):
+            return None
+
+    cases: list[dict] = [
+        {"report_store": _MissingStore()},
+        {"result_json": None, "publication_state": "verified"},
+        {
+            "result_json": {
+                "projection": MATCH_PROJECTION,
+                "report": _valid_match_report(),
+            },
+            "publication_state": "publishing",
+        },
+        {"result_json": {"moments": []}, "publication_state": "verified"},
+        {
+            "result_json": {"projection": MATCH_PROJECTION, "report": "nope"},
+            "publication_state": "verified",
+        },
+        {
+            "result_json": {
+                "projection": MATCH_PROJECTION,
+                "report": {"report_schema_version": "m4d-1"},
+            },
+            "publication_state": "verified",
+        },
+    ]
+    for index, kwargs in enumerate(cases):
+        view, submission, _ = _project_match_submission(
+            tmp_path / f"case-{index}",
+            pipeline="match_v2",
+            **kwargs,
+        )
+        assert view.result is None, kwargs
+        assert view.match_report is None, kwargs
+        assert view.status == "complete"
+        assert view.outcome == "coached"
+        assert view.coaching_pipeline == "match_v2"
+        assert submission.status == "complete"
+
+
+def test_match_v2_dev_disk_path_and_missing_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "public_site.results.load_result",
+        lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("load_result")),
+    )
+    analysis = tmp_path / "analysis" / "disk"
+    folder = analysis / "coach_match"
+    folder.mkdir(parents=True)
+    (folder / "report.json").write_text(
+        json.dumps(_valid_match_report()), encoding="utf-8"
+    )
+    view, _, service = _project_match_submission(
+        tmp_path,
+        pipeline="match_v2",
+        report_store=None,
+        analysis_dir=analysis,
+    )
+    # Explicitly no report store (dev path).
+    service.report_store = None
+    view = service.project(
+        service.store.get("a" * 32),  # type: ignore[arg-type]
+        "en",
+    )
+    assert view.coaching_pipeline == "match_v2"
+    assert view.result is None
+    assert view.match_report is not None
+    assert view.match_report.match_summary == "Summary."
+
+    missing, _, service2 = _project_match_submission(
+        tmp_path / "missing",
+        pipeline="match_v2",
+        report_store=None,
+        analysis_dir=None,
+    )
+    service2.report_store = None
+    missing = service2.project(service2.store.get("a" * 32), "en")  # type: ignore[arg-type]
+    assert missing.result is None
+    assert missing.match_report is None
+
+    bad = tmp_path / "bad"
+    (bad / "coach_match").mkdir(parents=True)
+    (bad / "coach_match" / "report.json").write_text("{}\n", encoding="utf-8")
+    invalid, _, service3 = _project_match_submission(
+        tmp_path / "invalid",
+        pipeline="match_v2",
+        report_store=None,
+        analysis_dir=bad,
+    )
+    service3.report_store = None
+    invalid = service3.project(service3.store.get("a" * 32), "en")  # type: ignore[arg-type]
+    assert invalid.result is None
+    assert invalid.match_report is None
+
+
+def test_null_pipeline_pin_is_unit_v1_even_with_match_envelope(
+    tmp_path: Path,
+) -> None:
+    envelope = {
+        "projection": MATCH_PROJECTION,
+        "report": _valid_match_report(),
+    }
+    view, _, _ = _project_match_submission(
+        tmp_path,
+        pipeline=None,
+        result_json=envelope,
+    )
+    assert view.coaching_pipeline == "unit_v1"
+    assert view.match_report is None
+    # Envelope is not a v1 moments payload; unit deserializer yields an empty shell.
+    assert view.result is not None
+    assert view.result.moments == []
+
+
+def test_unit_v1_never_exposes_match_report(tmp_path: Path) -> None:
+    client = _client(tmp_path, run_command=_finish_coaching)
+    created = _create(client)
+    token = _put(client, created)
+    client.post(f"/api/submissions/{token}/uploaded")
+    client.app.state.worker.pump()
+    client.app.state.worker.join()
+    body = client.get(f"/api/submissions/{token}").json()
+    assert body["coaching_pipeline"] == "unit_v1"
+    assert body["match_report"] is None
+    assert body["result"] is not None
+    assert body["result"]["moments"]
+
+
 def test_coach_inputs_crash_stays_coaching_failed(tmp_path: Path) -> None:
     def crash(argv: list[str]) -> int:
         return 1 if "coach-inputs" in argv else 0
@@ -1011,6 +1969,15 @@ def test_prototype_llm_can_select_a_provider(tmp_path: Path) -> None:
     assert prototype_extra(plain) == ["--call-llm"]
     nvidia = _settings(tmp_path / "nvidia", llm_provider="nvidia")
     assert prototype_extra(nvidia) == ["--call-llm", "--provider", "nvidia"]
+    from public_site.worker import match_coach_extra
+
+    assert match_coach_extra(plain) == ["--call-llm", "--no-local-diagnostics"]
+    assert match_coach_extra(nvidia) == [
+        "--call-llm",
+        "--provider",
+        "nvidia",
+        "--no-local-diagnostics",
+    ]
 
 
 def test_presign_matches_the_aws_query_string_example() -> None:
@@ -1029,10 +1996,33 @@ def test_presign_matches_the_aws_query_string_example() -> None:
     assert _AWS_SIGNATURE in url
 
 
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (None, "unit_v1"),
+        ("unit_v1", "unit_v1"),
+        ("match_v2", "match_v2"),
+        ("match-v2", "unit_v1"),
+        ("", "unit_v1"),
+        ("   ", "unit_v1"),
+    ],
+)
+def test_coach_pipeline_env_fails_closed_to_unit_v1(
+    monkeypatch, tmp_path: Path, raw: str | None, expected: str
+) -> None:
+    monkeypatch.setenv("PUBLIC_ROOT", str(tmp_path))
+    if raw is None:
+        monkeypatch.delenv("PUBLIC_COACH_PIPELINE", raising=False)
+    else:
+        monkeypatch.setenv("PUBLIC_COACH_PIPELINE", raw)
+    assert PublicSettings.from_env().coach_pipeline == expected
+
+
 def test_dev_mode_keeps_regular_upload_limits(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setenv("PUBLIC_DEV_MODE", "1")
     monkeypatch.setenv("PUBLIC_ROOT", str(tmp_path))
     monkeypatch.delenv("PUBLIC_MAX_VIDEO_BYTES", raising=False)
+    monkeypatch.delenv("PUBLIC_COACH_PIPELINE", raising=False)
     monkeypatch.delenv("PUBLIC_VIDEO_PER_HOUR", raising=False)
     monkeypatch.delenv("PUBLIC_VIDEO_WINDOW_SECONDS", raising=False)
     for name in (
@@ -1048,6 +2038,7 @@ def test_dev_mode_keeps_regular_upload_limits(monkeypatch, tmp_path: Path) -> No
     assert settings.account_submissions_per_hour == 5
     assert settings.submission_window_seconds == 3600
     assert settings.accounts_per_ip == 50
+    assert settings.coach_pipeline == "unit_v1"
     monkeypatch.delenv("PUBLIC_DEV_MODE", raising=False)
     production = PublicSettings.from_env()
     assert production.max_video_bytes == 750 * 1024 * 1024
@@ -1580,6 +2571,132 @@ def test_review_html_describes_the_finished_coaching(tmp_path: Path) -> None:
         "<head></head>",
         "missing-token",
     ) is None
+
+
+def test_review_html_match_v2_uses_summary_without_moment_image() -> None:
+    from unittest.mock import MagicMock
+
+    from public_site.models import PublicMatchReport, PublicSubmissionResponse
+
+    stamp = utc_now()
+    report = PublicMatchReport(
+        match_summary="Rotate with the special gauge.",
+    )
+    view = PublicSubmissionResponse(
+        status="complete",
+        step="ready",
+        created_at=stamp,
+        expires_at=add_days(stamp, 7),
+        outcome="coached",
+        coaching_pipeline="match_v2",
+        match_report=report,
+        result=None,
+        match_seconds=200,
+    )
+    service = MagicMock()
+    service.view.return_value = view
+    settings = MagicMock()
+    settings.public_base_url = "http://coach.example"
+    html = review_html(
+        service,
+        settings,
+        "<html><head><title>old</title></head><body></body></html>",
+        "tok",
+    )
+    assert html is not None
+    assert "Rotate with the special gauge." in html
+    assert "coaching moment" not in html
+    assert "/moments/" not in html
+    assert 'name="twitter:card" content="summary"' in html
+    assert 'property="og:image"' not in html
+
+
+def test_history_items_expose_coaching_pipeline(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from public_site.app import _history_items
+    from public_site.models import HistoryItem
+    from public_site.notices import NoticeSender
+    from public_site.service import SubmissionService
+    from public_site.storage import LocalStorage
+
+    stamp = utc_now()
+    root = tmp_path / "public"
+    root.mkdir()
+    store = PublicStore(root)
+    legacy = Submission(
+        id="c" * 32,
+        access_token_hash="d" * 64,
+        created_at=stamp,
+        updated_at=stamp,
+        expires_at=add_days(stamp, 7),
+        status="complete",
+        step="ready",
+        outcome="coached",
+        coaching_pipeline=None,
+        user_id="user-1",
+    )
+    match = Submission(
+        id="e" * 32,
+        access_token_hash="f" * 64,
+        created_at=stamp,
+        updated_at=stamp,
+        expires_at=add_days(stamp, 7),
+        status="complete",
+        step="ready",
+        outcome="coached",
+        coaching_pipeline="match_v2",
+        user_id="user-1",
+    )
+    store.save_submission(legacy)
+    store.save_submission(match)
+    settings = _settings(tmp_path)
+    service = SubmissionService(
+        settings, store, LocalStorage(root / "objects"), NoticeSender(settings)
+    )
+    service.report_store = None
+    accounts = MagicMock()
+    accounts.list_history.return_value = [
+        SimpleNamespace(submission_id=legacy.id),
+        SimpleNamespace(submission_id=match.id),
+    ]
+    items = _history_items(accounts, service, "user-1")
+    by_id = {item["id"]: HistoryItem.model_validate(item) for item in items}
+    assert by_id[legacy.id].coaching_pipeline == "unit_v1"
+    assert by_id[match.id].coaching_pipeline == "match_v2"
+
+
+def test_review_html_match_v2_falls_back_without_report_or_summary() -> None:
+    from unittest.mock import MagicMock
+
+    from public_site.models import PublicSubmissionResponse
+
+    stamp = utc_now()
+    view = PublicSubmissionResponse(
+        status="complete",
+        step="ready",
+        created_at=stamp,
+        expires_at=add_days(stamp, 7),
+        outcome="coached",
+        coaching_pipeline="match_v2",
+        match_report=None,
+        result=None,
+    )
+    service = MagicMock()
+    service.view.return_value = view
+    settings = MagicMock()
+    settings.public_base_url = "http://coach.example"
+    html = review_html(
+        service,
+        settings,
+        "<html><head><title>old</title></head><body></body></html>",
+        "tok",
+    )
+    assert html is not None
+    assert MATCH_COACHING in html
+    assert "0 coaching moments" not in html
+    assert "/moments/" not in html
 
 
 def test_death_episode_review_projects_existing_lifecycle(tmp_path: Path) -> None:

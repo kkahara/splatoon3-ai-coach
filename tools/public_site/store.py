@@ -35,6 +35,7 @@ _LIFECYCLE_FIELDS = (
     "step",
     "error",
     "outcome",
+    "coaching_pipeline",
     "analysis_dir",
     "worker_id",
     "processing_started_at",
@@ -333,6 +334,7 @@ class PublicStore:
             current.step = "queued"
             current.error = None
             current.outcome = None
+            current.coaching_pipeline = None
             current.analysis_dir = None
             current.worker_id = None
             current.processing_started_at = None

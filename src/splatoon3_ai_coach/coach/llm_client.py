@@ -195,11 +195,13 @@ class OpenAICompatibleProvider(LLMProvider):
         timeout_seconds: float = 300.0,
         temperature: float | None = None,
         seed: int | None = None,
+        key_env_name: str = "S3_COACH_NVIDIA_API_KEY",
+        max_completion_tokens: int | None = None,
     ) -> None:
         if not api_key.strip():
             raise ValueError(
                 "OpenAICompatibleProvider requires a non-empty API key "
-                "(set S3_COACH_NVIDIA_API_KEY for NVIDIA)."
+                f"(set {key_env_name})."
             )
         self.model = model
         self.api_key = api_key
@@ -207,6 +209,9 @@ class OpenAICompatibleProvider(LLMProvider):
         self.timeout_seconds = timeout_seconds
         self.temperature = temperature
         self.seed = seed
+        self.max_completion_tokens = max_completion_tokens
+        self.last_response_model: str | None = None
+        self.last_usage: dict[str, int] | None = None
 
     # NVIDIA documents temperature; whether a seed is honored is not documented.
     temperature_support: SettingSupport = "supported"
@@ -214,6 +219,8 @@ class OpenAICompatibleProvider(LLMProvider):
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         """POST ``/chat/completions`` and return assistant message content."""
+        self.last_response_model = None
+        self.last_usage = None
         payload: dict[str, Any] = {
             "model": self.model,
             "stream": False,
@@ -223,6 +230,8 @@ class OpenAICompatibleProvider(LLMProvider):
             ],
             **_sampling_fields(self),
         }
+        if self.max_completion_tokens is not None:
+            payload["max_completion_tokens"] = self.max_completion_tokens
         body = json.dumps(payload).encode("utf-8")
         url = f"{self.base_url}/chat/completions"
         request = urllib.request.Request(
@@ -257,12 +266,83 @@ class OpenAICompatibleProvider(LLMProvider):
             raise RuntimeError(
                 f"OpenAI-compatible response was not JSON for model={self.model!r}"
             ) from exc
+        if isinstance(data, dict):
+            resp_model = data.get("model")
+            if isinstance(resp_model, str) and resp_model.strip():
+                self.last_response_model = resp_model
+            usage = data.get("usage")
+            if isinstance(usage, dict):
+                self.last_usage = _extract_usage_counts(usage)
         content = _openai_message_content(data)
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError(
                 f"OpenAI-compatible returned empty content for model={self.model!r}"
             )
         return content
+
+
+_USAGE_TOP_KEYS = (
+    "prompt_tokens",
+    "completion_tokens",
+    "total_tokens",
+    "input_tokens",
+    "output_tokens",
+)
+_USAGE_DETAIL_KEYS = (
+    ("prompt_tokens_details", "cached_tokens", "cached_tokens"),
+    ("completion_tokens_details", "reasoning_tokens", "reasoning_tokens"),
+    ("input_tokens_details", "cached_tokens", "cached_tokens"),
+    ("output_tokens_details", "reasoning_tokens", "reasoning_tokens"),
+)
+
+
+def _extract_usage_counts(usage: dict[str, Any]) -> dict[str, int] | None:
+    """Return allowlisted integer token counts from an API ``usage`` object."""
+    counts: dict[str, int] = {}
+    for key in _USAGE_TOP_KEYS:
+        val = usage.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            counts[key] = val
+    for parent, child, out_key in _USAGE_DETAIL_KEYS:
+        nested = usage.get(parent)
+        if isinstance(nested, dict):
+            val = nested.get(child)
+            if isinstance(val, int) and not isinstance(val, bool):
+                counts.setdefault(out_key, val)
+    return counts or None
+
+
+class OpenAIProvider(OpenAICompatibleProvider):
+    """One direct OpenAI chat completion. No retry and no fallback.
+
+    Sampling fields are omitted. ``gpt-5.6-luna`` defaults to medium
+    reasoning, which does not take temperature or seed. ``max_completion_tokens``
+    includes reasoning tokens and keeps one M7 call inside the $1 limit at
+    published long-context rates.
+    """
+
+    temperature_support: SettingSupport = "unsupported"
+    seed_support: SettingSupport = "unsupported"
+
+    def __init__(
+        self,
+        model: str,
+        *,
+        api_key: str,
+        base_url: str = "https://api.openai.com/v1",
+        max_completion_tokens: int = 25_000,
+        timeout_seconds: float = 600.0,
+    ) -> None:
+        super().__init__(
+            model,
+            api_key=api_key,
+            base_url=base_url,
+            timeout_seconds=timeout_seconds,
+            temperature=None,
+            seed=None,
+            key_env_name="S3_COACH_OPENAI_API_KEY",
+            max_completion_tokens=max_completion_tokens,
+        )
 
 
 class CursorProvider(LLMProvider):
@@ -299,9 +379,18 @@ class CursorProvider(LLMProvider):
         return f"{system_prompt}\n\n---\n\n{user_prompt}"
 
     def input_hashes(self, system_prompt: str, user_prompt: str) -> dict[str, str]:
-        """sha256 of the one joined message actually sent."""
+        """sha256 of the joined SDK message and of the two prompt strings.
+
+        Diagnostic capture requires ``system_prompt_sha256`` and
+        ``user_prompt_sha256``. ``message_sha256`` remains the hash of the
+        one joined message the SDK actually receives.
+        """
         message = self.joined_message(system_prompt, user_prompt)
-        return {"message_sha256": sha256_text(message)}
+        return {
+            "system_prompt_sha256": sha256_text(system_prompt),
+            "user_prompt_sha256": sha256_text(user_prompt),
+            "message_sha256": sha256_text(message),
+        }
 
     def complete(self, system_prompt: str, user_prompt: str) -> str:
         """Run one tool-less Cursor agent turn and return its final text."""
@@ -370,7 +459,7 @@ def _safe_http_error_body(exc: urllib.error.HTTPError) -> str:
     return f" body={text!r}" if text else ""
 
 
-COACH_PROVIDERS = ("ollama", "nvidia", "cursor")
+COACH_PROVIDERS = ("ollama", "nvidia", "cursor", "openai")
 
 
 def normalize_coach_provider(name: str | None) -> str:

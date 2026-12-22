@@ -15,7 +15,7 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -162,7 +162,7 @@ def test_cutover_rehearsal_existing_ownership_sequences_and_rollback(
     cutover_db, tmp_path: Path
 ) -> None:
     ctx = cutover_db
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     seed_email = f"cutover-seed-{uuid.uuid4().hex[:8]}@example.com"
     seed_submission = f"sub-seed-{uuid.uuid4().hex}"
 

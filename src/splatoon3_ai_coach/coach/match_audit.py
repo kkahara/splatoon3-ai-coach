@@ -216,6 +216,20 @@ def _numbers_of(ref: EvidenceRef) -> set[str]:
     for value in values:
         if value is not None:
             forms.update(_number_forms(value))
+    clock = ref.game_clock
+    if clock is not None:
+        forms.update(_number_forms(clock.seconds_remaining))
+        if clock.display:
+            forms.add(clock.display)
+            for match in _CLOCK.finditer(clock.display):
+                minutes_text, seconds_text = match.group(0).split(":")
+                minutes = int(minutes_text)
+                seconds = int(seconds_text)
+                forms.update(_number_forms(minutes * 60 + seconds))
+                # ``_numeric_tokens`` also extracts bare minute/second digits
+                # from ``m:ss`` via ``_NUMBER`` word boundaries.
+                forms.update(_number_forms(minutes))
+                forms.update(_number_forms(seconds))
     return forms
 
 

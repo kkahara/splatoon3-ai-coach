@@ -10,15 +10,14 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 import pytest
 from fake_s3_helpers import fake_s3
-
 from public_site.report_bundle import attempt_key, attempt_prefix
+from public_site.report_content import KnownValues
 from public_site.report_lifecycle import (
     UPLOAD_SETTLE_GRACE_SECONDS,
     cleanup_source_object,
     inventory_for_attempt,
     verify_full_inventory,
 )
-from public_site.report_content import KnownValues
 from public_site.report_store import (
     PublishedAsset,
     ReportStore,
@@ -28,6 +27,7 @@ from public_site.report_store import (
 from public_site.storage import ReportWriter, file_sha256
 from report_bundle_fixture import write_report_fixture
 from report_test_helpers import Clock, r2_for
+
 from tests.test_public_storage import _file
 
 
@@ -311,14 +311,14 @@ def test_abandoned_generation_cleanup_survives_late_put(
     reports: ReportStore, tmp_path: Path
 ) -> None:
     """Scenario 1: delete abandoned gen, late PUT recreates, re-delete, settle."""
+    from public_site.report_publications import PublicationStore
     from public_site.report_publisher import (
         DELETE_SETTLE_SECONDS,
         ReportDeleter,
         ReportPublisher,
     )
-    from public_site.report_publications import PublicationStore
     from public_site.report_staging import StagingArea
-    from public_site.storage import ReportEraser, file_sha256
+    from public_site.storage import ReportEraser
     from public_site.store import PublicStore
 
     now = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
@@ -493,6 +493,7 @@ def test_restart_serves_result_from_postgres_after_local_cleanup(
     from public_site.storage import LocalStorage
     from public_site.store import PublicStore
     from report_bundle_fixture import add_media, write_report_fixture
+
     from splatoon3_ai_coach.config.paths import default_config_path
 
     now = datetime(2026, 6, 2, 12, 0, tzinfo=UTC)
@@ -571,6 +572,8 @@ def test_restart_serves_result_from_postgres_after_local_cleanup(
     )
     service.report_store = reports
     projected = service.project(submission, "en")
+    assert projected.coaching_pipeline == "unit_v1"
+    assert projected.match_report is None
     assert projected.result is not None
     assert projected.result.moments
     assert len(projected.result.moments) == len(result.moments)

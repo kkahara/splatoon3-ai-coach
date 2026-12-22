@@ -54,10 +54,32 @@ def test_system_prompt_is_the_versioned_file() -> None:
 
     assert PROMPT_VERSION == "coach_match_system.txt"
     assert text == packaged.read_text(encoding="utf-8")
-    assert "one sequence" in text
+    assert "one chronological sequence" in text
     assert "at most one primary improvement opportunity" in text
-    assert "map ink" in text
-    assert "who carried or rode an objective" in text
+    assert "Map ink percentages" in text
+    assert "Who carried or rode an objective" in text
+    assert "game_clock.display" in text
+    assert "at video time 35.0 seconds" in text
+    assert "do not cite its video timestamp" in text
+    assert "last cited observation of that control" in text
+    assert "last observed observation of that control" in text
+    assert "first subsequent observation of a different state" in text
+    assert "1-versus-3" in text
+    assert "every single HUD time named in that statement" in text
+    assert "Player-facing coaching quality" in text
+    assert "No routine respawn praise" in text
+    assert "Contextual survival" in text
+    assert "Suppress routine opening narration" in text
+    assert "Suppress ordinary clock narration" in text
+    assert "whether the team is ahead, even, or behind" in text
+    assert "do not treat respawn duration as a strength" in text
+    assert "Describe meaningful sequences, not disconnected telemetry" in text
+    assert "Prefer player language for a wipe" in text
+    assert "Describe sustained control as a period" in text
+    assert "Do not exaggerate a short control interval" in text
+    assert "Do not narrate evidence coverage unless it changes a conclusion" in text
+    assert "Distinguish survival from passivity" in text
+    assert "observed at 3:17 and 3:16" in text
 
 
 def test_user_message_is_only_the_canonical_context() -> None:

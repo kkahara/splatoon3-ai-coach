@@ -27,6 +27,7 @@ from splatoon3_ai_coach.coach.match_context_build import (
     build_match_coaching_context,
     serialize_match_coaching_context,
 )
+from splatoon3_ai_coach.vision.models import AnalysisIdentity, VisionManifest
 
 
 def _prov(**kwargs):
@@ -133,6 +134,19 @@ def _scenario(scenario_id: str, *, ink=None):
     }
 
 
+def _empty_vision_manifest(analysis_id: str = "m4a-test") -> VisionManifest:
+    return VisionManifest(
+        analysis=AnalysisIdentity(
+            analysis_id=analysis_id,
+            package_version="test",
+            vision_config_sha256="config-hash",
+            video_identity="video-identity",
+            language="en",
+        ),
+        video_identity="video-identity",
+    )
+
+
 def _write_case(
     directory: Path,
     flow: GameFlow,
@@ -158,6 +172,10 @@ def _write_case(
             ensure_ascii=False,
             separators=(",", ":"),
         ),
+        encoding="utf-8",
+    )
+    (directory / "vision_manifest.json").write_text(
+        _empty_vision_manifest(flow.analysis_id).model_dump_json(),
         encoding="utf-8",
     )
 

@@ -50,7 +50,8 @@ def probe_file(path: Path, settings: PublicSettings) -> ProbeFacts:
                 "ffprobe",
                 "-v",
                 "error",
-                "-proto_whitelist",
+                # Debian/bookworm ffprobe names this protocol_whitelist (not proto_).
+                "-protocol_whitelist",
                 "file,crypto",
                 "-show_format",
                 "-show_streams",
