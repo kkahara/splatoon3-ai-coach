@@ -152,6 +152,7 @@ activemq-data/
 # Environments
 .env
 .envrc
+r2_qa_secret_delete_immediately.txt
 .venv
 env/
 venv/

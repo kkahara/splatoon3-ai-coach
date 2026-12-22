@@ -1,0 +1,43 @@
+evaluation_schema_version: m7-1
+evaluation_id: "m7-e30f24faf02ec627dddfbae3d3c158a58677e92379a9288345773f60a26be881-20261216"
+analysis_dir: "evaluations/m7/formal/match_E"
+analysis_id: "e30f24faf02ec627dddfbae3d3c158a58677e92379a9288345773f60a26be881"
+battle_mode_id: "tower_control"
+game_language: ja
+evaluator: "Kenji"
+evaluated_at: "2026-12-16T22:09:06Z"
+vod: available
+vod_ref: "/Users/kenjikahara/Movies/ja_2026-11-07 12-35-57.mov"
+
+frozen:
+  context_sha256: "4b1db440deb31a909d28a30a69da03fcdeb27b095c9bebdc14ab36b104e4e367"
+  report_sha256: "5a056128725cf5af7459608785be1d484defa9711cad45182be9efd770a9f3d6"
+  execution_sha256: "503e74035d92dddd78c0786c5635884d93cc2c86f2d637c60c0cf5c57014d59d"
+  execution_outcome: success
+  call_count: 1
+  provider: openai
+  model: "gpt-5.6-luna"
+  prompt_version: "coach_match_system.txt"
+  system_prompt_sha256: "18916f31eafd2745ca19ae6b62f8dd4ddc376a363ea58a8b71a30c926ef01f13"
+  payload_format: original_v1
+
+m5_audit:
+  ran: false
+  codes: []
+
+dimensions:
+  evidence_fidelity: pass
+  coaching_usefulness: pass
+  qualification: pass
+  holistic_coherence: pass
+
+findings:
+  - code: unqualified_causal_claim
+    dimension: coaching_usefulness
+    note: "\"You returned to active play after both recorded deaths rather than remaining out for the rest of the observed sequence.\""
+notes: ""
+recommendation_for_this_match: none
+
+# Operator index helper (not part of m7-1 schema):
+# death_band: zero_or_low
+# recording_file: "ja_2026-11-07 12-35-57.mov"

@@ -10,6 +10,8 @@ The worker calls `maintain()` on each tick. A submission already in `processing`
 
 When the retention pass does run, it deletes the video object and the analysis directory, clears the submission's email, display name, and user id, deletes the coaching-history pointer, and clears `job_runs.user_id`. It does not delete the account.
 
+Match publication also keeps a separate artifact copy. The evidence pack, source video, and vision manifest expire on their own clocks (`PUBLIC_EVIDENCE_PACK_DAYS`, `PUBLIC_SOURCE_VIDEO_DAYS`, `PUBLIC_VISION_MANIFEST_DAYS`) before `submission.expires_at`. The retention record (submission id, publication time, expiration timestamps, sizes, and SHA-256) stays after those files are removed. Guest published reports still follow `PUBLIC_RETENTION_DAYS`. Account reports still follow `PUBLIC_ACCOUNT_RETENTION_DAYS`.
+
 ## Records the retention pass does not remove
 
 - Feedback text in `feedback`.

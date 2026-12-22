@@ -1268,7 +1268,9 @@ def test_stale_checkout_session_cannot_pay_after_replacement(
     tmp_path: Path, payments: PaymentStore
 ) -> None:
     checkout = FakeCheckout()
-    client, token, submission, first_session = _open_checkout(tmp_path, payments, checkout)
+    client, token, submission, first_session = _open_checkout(
+        tmp_path, payments, checkout
+    )
     checkout.expire(first_session.id)
     replaced = client.post(f"/api/submissions/{token}/checkout")
     assert replaced.status_code == 200

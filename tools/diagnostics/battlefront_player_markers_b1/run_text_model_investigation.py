@@ -63,7 +63,7 @@ class DBNetInvestigation(BaseModel):
     limitations: list[str]
 
     @model_validator(mode="after")
-    def check_frame_count(self) -> "DBNetInvestigation":
+    def check_frame_count(self) -> DBNetInvestigation:
         """Ensure the recorded count agrees with the artifact contents."""
         if self.frame_count != len(self.frames):
             raise ValueError("frame_count does not match result records")

@@ -1,4 +1,9 @@
-"""Operator cancellation of unpaid review-code requests: Stripe first, then audit and email."""
+"""Operator cancellation of unpaid review-code requests.
+
+Stripe is contacted first, then the audit trail and email.
+"""
+
+# ruff: noqa: F811 - pytest reuses the imported ``site`` fixture as a parameter.
 
 from __future__ import annotations
 
@@ -24,19 +29,30 @@ def _endpoint(created: dict) -> str:
     return f"/api/admin/recordings/{created['submission_id']}/close-unpaid"
 
 
-def _unpaid(site: TestClient, created: dict) -> dict | None:
-    listed = site.get("/api/admin/recordings").json()["unpaid"]
-    return next((i for i in listed if i["submission_id"] == created["submission_id"]), None)
+def _unpaid(client: TestClient, created: dict) -> dict | None:
+    listed = client.get("/api/admin/recordings").json()["unpaid"]
+    return next(
+        (i for i in listed if i["submission_id"] == created["submission_id"]),
+        None,
+    )
 
 
-def _close(site: TestClient, created: dict, reason: str = REASON, version: int | None = None):
+def _close(
+    client: TestClient,
+    created: dict,
+    reason: str = REASON,
+    version: int | None = None,
+):
     if version is None:
-        version = _unpaid(site, created)["version"]
-    return site.post(_endpoint(created), json={"expected_version": version, "reason": reason})
+        version = _unpaid(client, created)["version"]
+    return client.post(
+        _endpoint(created),
+        json={"expected_version": version, "reason": reason},
+    )
 
 
-def _events(site: TestClient, created: dict, kind: str) -> list[dict]:
-    with site.app.state.service.recordings.database._conn() as conn:
+def _events(client: TestClient, created: dict, kind: str) -> list[dict]:
+    with client.app.state.service.recordings.database._conn() as conn:
         rows = conn.execute(
             """SELECT actor_id, details, created_at FROM review_code_acquisition_events
                WHERE submission_id = %s AND kind = %s ORDER BY id""",
@@ -45,23 +61,24 @@ def _events(site: TestClient, created: dict, kind: str) -> list[dict]:
     return list(rows)
 
 
-def _mail(site: TestClient, created: dict) -> list[Path]:
-    outbox = site.app.state.settings.root / "outbox"
+def _mail(client: TestClient, created: dict) -> list[Path]:
+    outbox = client.app.state.settings.root / "outbox"
     return list(outbox.glob(f"{created['submission_id']}.cancelled.txt"))
 
 
-def _gate(site: TestClient, created: dict):
-    return site.app.state.payments.get(created["submission_id"])
+def _gate(client: TestClient, created: dict):
+    return client.app.state.payments.get(created["submission_id"])
 
 
-def _state(site: TestClient, created: dict) -> str:
-    return site.app.state.service.recordings.database.get(created["submission_id"])["state"]
+def _state(client: TestClient, created: dict) -> str:
+    recordings = client.app.state.service.recordings.database
+    return recordings.get(created["submission_id"])["state"]
 
 
-def _verified_with_checkout(site: TestClient) -> tuple[dict, object]:
-    created = _create(site)
-    _verify_guest(site)
-    session = _checkout(site, created)
+def _verified_with_checkout(client: TestClient) -> tuple[dict, object]:
+    created = _create(client)
+    _verify_guest(client)
+    session = _checkout(client, created)
     return created, session
 
 
@@ -120,7 +137,10 @@ def test_a_repeated_or_concurrent_cancel_sends_one_email(site) -> None:
     version = _unpaid(site, created)["version"]
     with ThreadPoolExecutor(max_workers=3) as pool:
         codes = sorted(
-            pool.map(lambda _: _close(site, created, version=version).status_code, range(3))
+            pool.map(
+                lambda _: _close(site, created, version=version).status_code,
+                range(3),
+            )
         )
     assert codes[0] == 200 and all(code in {409, 503} for code in codes[1:])
     assert _close(site, created, version=version).status_code == 409
@@ -236,7 +256,10 @@ def test_a_reason_is_required_and_review_codes_are_redacted(site) -> None:
     _login(site, admin=True)
     assert _close(site, created, reason="").status_code == 422
     assert _close(site, created, reason="   ").status_code == 422
-    assert _close(site, created, reason="code ABCD-1234-EFGH-5678 was wrong").status_code == 200
+    redacted = _close(
+        site, created, reason="code ABCD-1234-EFGH-5678 was wrong"
+    )
+    assert redacted.status_code == 200
     [event] = _events(site, created, "unpaid_closed")
     assert "ABCD" not in event["details"]["reason"]
     assert "[redacted]" in event["details"]["reason"]
@@ -268,7 +291,9 @@ def test_mail_failure_keeps_the_cancel_and_maintenance_retries(site, monkeypatch
     assert len(_events(site, created, "cancellation_email_sent")) == 1
 
 
-def test_a_crash_between_commit_and_send_is_finished_by_maintenance(site, monkeypatch) -> None:
+def test_a_crash_between_commit_and_send_is_finished_by_maintenance(
+    site, monkeypatch
+) -> None:
     created, _session = _verified_with_checkout(site)
     _login(site, admin=True)
     recordings = site.app.state.service.recordings

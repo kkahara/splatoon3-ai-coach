@@ -1,0 +1,46 @@
+evaluation_schema_version: m7-1
+evaluation_id: "m7-4601451a906671d977892abf533faf01b99bc3b12736fbe9656ee0a6034b8a70-20261216"
+analysis_dir: "evaluations/m7/formal/match_D"
+analysis_id: "4601451a906671d977892abf533faf01b99bc3b12736fbe9656ee0a6034b8a70"
+battle_mode_id: "tower_control"
+game_language: en
+evaluator: "Kenji"
+evaluated_at: "2026-12-16T21:14:54Z"
+vod: available
+vod_ref: "/Users/kenjikahara/Movies/en_--2026-10-21 20-24-49.mov"
+
+frozen:
+  context_sha256: "af583107723f207e0a4fba118fee0b05fc64f50acc701f6d206beea2be7e09ba"
+  report_sha256: "56b7a011405af7a2e5b69bdb16eab12d5172bdf4aaaed4216026fc76c6f0de5a"
+  execution_sha256: "eb9a07f5d26d0e6271234e9662b3f04fd6644e648ad2a0927894fcb49ae3c4bb"
+  execution_outcome: success
+  call_count: 1
+  provider: openai
+  model: gpt-5.6-luna
+  prompt_version: "coach_match_system.txt"
+  system_prompt_sha256: "18916f31eafd2745ca19ae6b62f8dd4ddc376a363ea58a8b71a30c926ef01f13"
+  payload_format: original_v1
+
+m5_audit:
+  ran: false
+  codes: []
+
+dimensions:
+  evidence_fidelity: pass
+  coaching_usefulness: pass
+  qualification: pass
+  holistic_coherence: pass
+
+findings:
+  - code: unqualified_causal_claim
+    dimension: qualification
+    note: "\"you returned to active play rather than remaining unavailable for the rest of the sequence\"\n\nthere is no other way than to return the game after death. So it is inconsequential."
+  - code: fabricated_observation
+    dimension: evidence_fidelity
+    note: "\"The recorded match begins with active play at 4:59 and an even 4v4 state\"\n\nIt is unnecessary to mention it."
+notes: ""
+recommendation_for_this_match: none
+
+# Operator index helper (not part of m7-1 schema):
+# death_band: unknown
+# recording_file: "en_--2026-10-21 20-24-49.mov"

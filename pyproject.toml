@@ -54,6 +54,7 @@ packages = ["src/splatoon3_ai_coach"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [
+    ".",
     "tools",
     "tools/calibration",
     "tools/diagnostics",

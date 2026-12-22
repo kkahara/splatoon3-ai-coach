@@ -8,7 +8,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 import psycopg
 import pytest
-
 from public_site.report_store import (
     PublishedAsset,
     ReportStore,
@@ -304,3 +303,129 @@ def test_mark_delete_pending_hides_media(reports: ReportStore) -> None:
     )
     assert reports.mark_delete_pending(submission_id, now)
     assert reports.media_asset(submission_id, "clip", 0) is None
+
+
+def test_match_commit_is_postgres_only_and_fenced(reports: ReportStore) -> None:
+    from public_site.match_report_persist import MATCH_PROJECTION, match_report_envelope
+
+    now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    submission_id = "sub-match-1"
+    report = {
+        "report_schema_version": "m4d-1",
+        "match_summary": "Summary.",
+        "key_moments": [],
+        "strengths": [],
+        "improvement_opportunity": None,
+        "supporting_evidence": [],
+        "next_match_advice": [],
+        "knowledge_ids": [],
+        "knowledge_grounding": "none",
+        "limitations": [],
+        "lens": "holistic",
+    }
+    reports.ensure_match_pending(
+        submission_id,
+        source_object_key=f"submissions/{submission_id}/source.mp4",
+        source_upload_expires_at=None,
+        expires_at=now + timedelta(days=30),
+        now=now,
+    )
+    lease = reports.lease_attempt(
+        submission_id, "run-match", now + timedelta(minutes=10), now
+    )
+    assert lease is not None
+    envelope = match_report_envelope(report)
+    committed = reports.commit_match_verified(
+        submission_id,
+        run_id=lease.attempt_run_id,
+        generation=lease.generation,
+        outcome="coached",
+        battle_mode_id="splat_zones",
+        stage_id="scorched_earth",
+        moment_count=0,
+        result_json=envelope,
+        published_at=now,
+        expires_at=now + timedelta(days=30),
+        now=now,
+    )
+    assert committed.publication_state == "verified"
+    assert committed.storage_provider == "postgres"
+    assert committed.bucket is None
+    assert committed.bundle_key is None
+    assert committed.bundle_sha256 is None
+    assert committed.moment_count == 0
+    assert committed.outcome == "coached"
+    assert committed.result_json["projection"] == MATCH_PROJECTION
+    assert committed.result_json["report"]["report_schema_version"] == "m4d-1"
+    assert reports.list_assets_for_generation(
+        submission_id, lease.attempt_run_id, lease.generation
+    ) == []
+
+
+def test_stale_match_attempt_cannot_commit(reports: ReportStore) -> None:
+    now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
+    submission_id = "sub-match-stale"
+    reports.ensure_match_pending(
+        submission_id,
+        source_object_key=None,
+        source_upload_expires_at=None,
+        expires_at=now + timedelta(days=30),
+        now=now,
+    )
+    first = reports.lease_attempt(
+        submission_id, "run-old", now + timedelta(minutes=5), now
+    )
+    assert first is not None
+    reports.release_lease(submission_id, "run-old", first.generation, now)
+    second = reports.lease_attempt(
+        submission_id,
+        "run-new",
+        now + timedelta(minutes=10),
+        now + timedelta(minutes=1),
+    )
+    assert second is not None
+    assert second.generation == first.generation + 1
+    with pytest.raises(StaleAttemptError):
+        reports.commit_match_verified(
+            submission_id,
+            run_id="run-old",
+            generation=first.generation,
+            outcome="coached",
+            battle_mode_id=None,
+            stage_id=None,
+            moment_count=0,
+            result_json={"projection": "match_v2", "report": {}},
+            published_at=now,
+            expires_at=None,
+            now=now + timedelta(minutes=2),
+        )
+    committed = reports.commit_match_verified(
+        submission_id,
+        run_id=second.attempt_run_id,
+        generation=second.generation,
+        outcome="coached",
+        battle_mode_id=None,
+        stage_id=None,
+        moment_count=0,
+        result_json={
+            "projection": "match_v2",
+            "report": {
+                "report_schema_version": "m4d-1",
+                "match_summary": "ok",
+                "key_moments": [],
+                "strengths": [],
+                "improvement_opportunity": None,
+                "supporting_evidence": [],
+                "next_match_advice": [],
+                "knowledge_ids": [],
+                "knowledge_grounding": "none",
+                "limitations": [],
+                "lens": "holistic",
+            },
+        },
+        published_at=now,
+        expires_at=None,
+        now=now + timedelta(minutes=2),
+    )
+    assert committed.publication_state == "verified"
+    assert committed.active_run_id == "run-new"

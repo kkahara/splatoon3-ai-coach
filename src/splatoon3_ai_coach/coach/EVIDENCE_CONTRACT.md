@@ -3,6 +3,43 @@
 > **The LLM may choose wording, emphasis, and ordering among authorized claims;
 > it may not create a new factual, causal, judgmental, or counterfactual claim.**
 
+The banner above remains the rule for the current one-unit pipeline
+(`CoachInput`, `claim_basis`, and `coach/prompts/coach_system.txt`).
+
+### v2 match statements (approved rule, not the current pipeline)
+
+These rules apply when the v2 match pipeline is implemented. They do not
+change the current prompt or validator. Citation validity, factual
+consistency, interpretation support, and coaching judgment are separate
+checks. A valid citation does not excuse a contradictory value. A knowledge
+id never makes a fact true and never defines Game Flow.
+
+A causal conclusion is allowed only as a `qualified_hypothesis`, and only
+when the statement cites the relevant observations, states an explicit causal
+mechanism, qualifies uncertainty, and is not presented as established fact.
+Citing two events, or noting that one followed the other, is not a mechanism.
+Temporal proximity alone is not enough. If the mechanism cannot be supported
+from the cited evidence and the mode mechanics, describe the sequence and do
+not assert causation.
+
+Coaching authorization fails closed. A kind is available to the LLM only when
+its registry entry sets `coaching_allowed` to true. Missing, null, or
+unrecognized authorization means not authorized. Presence in the registry
+does not authorize use. Changing `coaching_allowed` is a reviewed contract
+change. Review and alignment evidence keep their own consumer allowlist.
+
+One schema-repair retry is allowed after schema failure (decision D7,
+approved 2026-12-10). The whole report is withheld when the schema is still
+invalid after that retry. One unsupported statement withholds that statement
+only. (Note: both statement-level withholding and the D7 retry are reserved for
+the future production v2 validator milestone; the current M4/shadow validator in
+`coach/match_report.py` rejects the whole report as `report_invalid` with zero
+retries per `MATCH_COACHING_CONTRACT.md` §5 and decision U1.) Pervasive fabrication may withhold the report only under a definition
+and threshold approved separately before implementation. A separate LLM call
+for one review lens is allowed only when the shared context exceeds the
+provider token budget, with the same validation (decision D15, approved
+2026-12-10).
+
 Scenario **ownership** (`scenarios.py`, `Scenario.event_ids`, types, intervals)
 remains frozen. Do not change grouping or encode judgments / speculative combat
 narratives into scenarios.

@@ -1,0 +1,47 @@
+{
+  "report_schema_version": "m4d-1",
+  "match_summary": "The recorded match begins with active play at 4:59 and an even 4v4 state. The first clear swing is an early disadvantage around 4:45, followed by a recovery that reaches 4v2 around 4:24. The match then repeatedly shifted between even, advantaged, and disadvantaged roster states. Later, a death at 3:49 occurred while the situation was already disadvantaged, and another death at 1:52 occurred while the team was in an advantage state. The available records show substantial roster volatility through the remaining sequence, but they do not provide progress, objective movement, final score, or match result.",
+  "key_moments": [
+    {
+      "text": "The opening developed from an initial 4v4 into a 3v4 disadvantage around 4:45, then recovered to 4v3 and later 4v2 by 4:24. This is the clearest early change in match state.",
+      "role": "interpretation",
+      "evidence_aliases": ["E21", "E38", "E57", "E92", "E93"]
+    },
+    {
+      "text": "At 3:49, the player died while the recorded numbers state was already disadvantaged; the player remained unavailable through the recovery sequence until becoming active again around 3:41.",
+      "role": "observation",
+      "evidence_aliases": ["E142", "E146", "E158"]
+    },
+    {
+      "text": "At 1:52, the player died while the recorded numbers state was even and the team had just been in an advantage state. After that sequence, the roster record reached 2v4 before the player returned to active play.",
+      "role": "interpretation",
+      "evidence_aliases": ["E427", "E429", "E431", "E448", "E459"]
+    }
+  ],
+  "strengths": [
+    {
+      "text": "You contributed to several periods in which the recorded team state recovered from disadvantage or reached an advantage, including 4v3 and 4v2 states early in the match and a 3v2 state around 3:30.",
+      "role": "observation",
+      "evidence_aliases": ["E39", "E57", "E92", "E93", "E193", "E194"]
+    },
+    {
+      "text": "After each recorded death, you returned to active play rather than remaining unavailable for the rest of the sequence; the recovery records show returns at approximately 3:41, 2:48, and 1:45.",
+      "role": "observation",
+      "evidence_aliases": ["E146", "E158", "E271", "E294", "E429", "E458", "E514", "E529"]
+    }
+  ],
+  "improvement_opportunity": {
+    "text": "Prioritize survival immediately after your team gains an advantage. The records show deaths at 4v4 and at a later advantaged state, and the latter was followed by a 2v4 roster state. The evidence does not establish that the death caused the wider shift, but it does identify advantage-preservation as the most actionable focus.",
+    "role": "interpretation",
+    "evidence_aliases": ["E39", "E93", "E142", "E427", "E429", "E431", "E448"]
+  },
+  "supporting_evidence": ["E21", "E38", "E39", "E57", "E92", "E93", "E142", "E146", "E158", "E193", "E194", "E271", "E294", "E427", "E429", "E431", "E448", "E458", "E459", "E514", "E529"],
+  "next_match_advice": [
+    "When the roster shows your team at 4v3 or 4v2, treat that as a survival trigger: take only low-risk pressure, avoid forcing a fresh fight, and wait for the advantage to create a safer opening.",
+    "After respawning, rejoin only after checking whether the team is still advantaged; if the advantage has disappeared, stabilize first instead of immediately repeating the previous engagement."
+  ],
+  "knowledge_ids": [],
+  "knowledge_grounding": "none",
+  "limitations": ["match_result_unavailable", "phases_unavailable", "knowledge_pack_empty", "coaching_allowed_unset", "progress_not_supplied", "track_not_authorized", "map_ink_not_in_context", "domain_end_unobserved"],
+  "lens": "holistic"
+}

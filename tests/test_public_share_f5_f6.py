@@ -104,7 +104,11 @@ def _register_and_verify(client: TestClient) -> None:
         (client.app.state.settings.root / "outbox").glob("account.verify.*.txt"),
         key=lambda path: path.stat().st_mtime,
     )
-    urls = [line.strip() for line in paths[-1].read_text().splitlines() if line.startswith("http")]
+    urls = [
+        line.strip()
+        for line in paths[-1].read_text().splitlines()
+        if line.startswith("http")
+    ]
     token = urls[0].rstrip("/").split("/")[-1]
     assert client.post("/api/auth/verify", json={"token": token}).status_code == 200
 
@@ -151,17 +155,23 @@ def test_guest_share_mints_read_only_never_primary(
     share = path.rsplit("/", 1)[-1]
     assert share != primary
     assert primary not in path
-    assert hash_token(share) != client.app.state.store.get(submission_id).access_token_hash
-    assert (client.app.state.settings.root / "by_share_token" / hash_token(share)).is_file()
+    stored = client.app.state.store.get(submission_id)
+    assert hash_token(share) != stored.access_token_hash
+    share_path = client.app.state.settings.root / "by_share_token" / hash_token(share)
+    assert share_path.is_file()
     assert not (client.app.state.settings.root / "by_token" / hash_token(share)).exists()
 
     guest = TestClient(client.app)
     assert guest.get(f"/api/submissions/{share}").status_code == 200
-    assert guest.post(f"/api/submissions/{share}/feedback", json={"body": "x"}).status_code == 404
+    denied = guest.post(f"/api/submissions/{share}/feedback", json={"body": "x"})
+    assert denied.status_code == 404
     assert guest.post(f"/api/submissions/{share}/checkout").status_code == 404
     # Share token cannot mint further shares (not primary).
     assert guest.post(f"/api/submissions/{share}/share").status_code == 404
-    assert guest.post(f"/api/submissions/{primary}/feedback", json={"body": "ok"}).status_code == 200
+    allowed = guest.post(
+        f"/api/submissions/{primary}/feedback", json={"body": "ok"}
+    )
+    assert allowed.status_code == 200
 
 
 def test_owner_share_still_read_only(

@@ -21,10 +21,11 @@ Presigned URLs are never persisted here.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Literal
 
 import psycopg
 from psycopg.rows import dict_row
@@ -33,6 +34,9 @@ from psycopg.types.json import Jsonb
 MIGRATION = Path(__file__).parent / "migrations" / "003_published_report_assets.sql"
 MIGRATION_OUTCOME_NO_MOMENTS = (
     Path(__file__).parent / "migrations" / "004_published_report_outcome_no_moments.sql"
+)
+MIGRATION_POSTGRES_STORAGE = (
+    Path(__file__).parent / "migrations" / "005_published_report_postgres_storage.sql"
 )
 _SCHEMA_LOCK = 8_273_341_908
 
@@ -45,6 +49,7 @@ PublicationState = Literal[
     "delete_pending",
     "deleted",
 ]
+StorageProvider = Literal["r2", "postgres"]
 SourceCleanupState = Literal[
     "pending", "pending_settle", "completed", "not_applicable"
 ]
@@ -111,8 +116,8 @@ class PublishedReport:
     attempt_run_id: str | None
     attempt_lease_until: datetime | None
     attempt_generation: int
-    storage_provider: str
-    bucket: str
+    storage_provider: StorageProvider
+    bucket: str | None
     bundle_key: str | None
     bundle_sha256: str | None
     outcome: Outcome | None
@@ -154,6 +159,7 @@ class ReportStore:
             conn.execute("SELECT pg_advisory_xact_lock(%s)", (_SCHEMA_LOCK,))
             conn.execute(MIGRATION.read_text())
             conn.execute(MIGRATION_OUTCOME_NO_MOMENTS.read_text())
+            conn.execute(MIGRATION_POSTGRES_STORAGE.read_text())
 
     def clear(self) -> None:
         """Delete every published report and asset. Tests only."""
@@ -226,6 +232,66 @@ class ReportStore:
             if found is not None and found.publication_state in _TERMINAL:
                 raise StaleAttemptError("publication is delete_pending or deleted")
             raise RuntimeError("published report upsert did not create a row")
+        return _report(row)
+
+    def ensure_match_pending(
+        self,
+        submission_id: str,
+        *,
+        source_object_key: str | None,
+        source_upload_expires_at: datetime | None,
+        expires_at: datetime | None,
+        now: datetime,
+    ) -> PublishedReport:
+        """Create or refresh a PostgreSQL-only pending row for a match report.
+
+        Does not invent an R2 bucket or bundle. Rejected once terminal.
+        """
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                INSERT INTO published_reports (
+                    submission_id, storage_provider, bucket, publication_state,
+                    source_object_key, source_upload_expires_at, expires_at,
+                    attempt_generation, updated_at
+                ) VALUES (
+                    %s, 'postgres', NULL, 'pending', %s, %s, %s, 0, %s
+                )
+                ON CONFLICT (submission_id) DO UPDATE SET
+                    storage_provider = 'postgres',
+                    bucket = NULL,
+                    bundle_key = NULL,
+                    bundle_sha256 = NULL,
+                    source_object_key = COALESCE(
+                        EXCLUDED.source_object_key,
+                        published_reports.source_object_key
+                    ),
+                    source_upload_expires_at = COALESCE(
+                        EXCLUDED.source_upload_expires_at,
+                        published_reports.source_upload_expires_at
+                    ),
+                    expires_at = COALESCE(
+                        EXCLUDED.expires_at, published_reports.expires_at
+                    ),
+                    updated_at = EXCLUDED.updated_at
+                WHERE published_reports.publication_state NOT IN (
+                    'delete_pending', 'deleted'
+                )
+                RETURNING *
+                """,
+                (
+                    submission_id,
+                    source_object_key,
+                    source_upload_expires_at,
+                    expires_at,
+                    now,
+                ),
+            ).fetchone()
+        if row is None:
+            found = self.get(submission_id)
+            if found is not None and found.publication_state in _TERMINAL:
+                raise StaleAttemptError("publication is delete_pending or deleted")
+            raise RuntimeError("match pending upsert did not create a row")
         return _report(row)
 
     def lease_attempt(
@@ -581,6 +647,94 @@ class ReportStore:
             raise RuntimeError("verified commit left no published report row")
         return found
 
+    def commit_match_verified(
+        self,
+        submission_id: str,
+        *,
+        run_id: str,
+        generation: int,
+        outcome: Outcome,
+        battle_mode_id: str | None,
+        stage_id: str | None,
+        moment_count: int,
+        result_json: Mapping[str, Any],
+        published_at: datetime,
+        expires_at: datetime | None,
+        now: datetime,
+    ) -> PublishedReport:
+        """Fenced PostgreSQL-only match report commit. No R2 objects or assets."""
+        with self._conn() as conn:
+            locked = conn.execute(
+                """
+                SELECT * FROM published_reports
+                WHERE submission_id = %s
+                FOR UPDATE
+                """,
+                (submission_id,),
+            ).fetchone()
+            if locked is None:
+                raise StaleAttemptError("published report missing")
+            if locked["publication_state"] in _TERMINAL:
+                raise StaleAttemptError("publication is delete_pending or deleted")
+            if (
+                locked["attempt_run_id"] != run_id
+                or int(locked["attempt_generation"]) != generation
+                or locked["attempt_lease_until"] is None
+                or locked["attempt_lease_until"] <= now
+            ):
+                raise StaleAttemptError("fencing token is stale")
+            conn.execute(
+                """
+                UPDATE published_reports SET
+                    active_run_id = %s,
+                    attempt_run_id = NULL,
+                    attempt_lease_until = NULL,
+                    storage_provider = 'postgres',
+                    bucket = NULL,
+                    bundle_key = NULL,
+                    bundle_sha256 = NULL,
+                    outcome = %s,
+                    battle_mode_id = %s,
+                    stage_id = %s,
+                    moment_count = %s,
+                    result_json = %s,
+                    publication_state = 'verified',
+                    published_at = %s,
+                    expires_at = COALESCE(%s, expires_at),
+                    updated_at = %s
+                WHERE submission_id = %s
+                """,
+                (
+                    run_id,
+                    outcome,
+                    battle_mode_id,
+                    stage_id,
+                    moment_count,
+                    Jsonb(dict(result_json)),
+                    published_at,
+                    expires_at,
+                    now,
+                    submission_id,
+                ),
+            )
+            conn.execute(
+                """
+                UPDATE published_assets
+                SET publication_state = 'superseded',
+                    deletion_state = CASE
+                        WHEN deletion_state = 'retained' THEN 'delete_pending'
+                        ELSE deletion_state
+                    END
+                WHERE submission_id = %s
+                  AND publication_state = 'verified'
+                """,
+                (submission_id,),
+            )
+        found = self.get(submission_id)
+        if found is None:
+            raise RuntimeError("match verified commit left no published report row")
+        return found
+
     def set_cleanup_states(
         self,
         submission_id: str,
@@ -624,6 +778,87 @@ class ReportStore:
             ).fetchone()
         return None if row is None else _report(row)
 
+    def register_match_media_assets(
+        self,
+        submission_id: str,
+        *,
+        run_id: str,
+        generation: int,
+        assets: Sequence[PublishedAsset],
+        now: datetime,
+    ) -> None:
+        """Insert media-only asset rows for a verified match_v2 report.
+
+        Does not change ``published_reports`` text envelope or storage_provider.
+        Replaces any prior assets for the same run/generation.
+        """
+        with self._conn() as conn:
+            locked = conn.execute(
+                """
+                SELECT * FROM published_reports
+                WHERE submission_id = %s
+                FOR UPDATE
+                """,
+                (submission_id,),
+            ).fetchone()
+            if locked is None:
+                raise StaleAttemptError("published report missing")
+            if locked["publication_state"] != "verified":
+                raise StaleAttemptError("match report is not verified")
+            if locked["active_run_id"] != run_id:
+                raise StaleAttemptError("active run mismatch")
+            if int(locked["attempt_generation"] or 0) != generation:
+                raise StaleAttemptError("generation mismatch")
+            conn.execute(
+                """
+                DELETE FROM published_assets
+                WHERE submission_id = %s AND run_id = %s AND attempt_generation = %s
+                """,
+                (submission_id, run_id, generation),
+            )
+            for asset in assets:
+                conn.execute(
+                    """
+                    INSERT INTO published_assets (
+                        asset_id, submission_id, run_id, attempt_generation,
+                        asset_type, moment_index, safe_id, storage_provider, bucket,
+                        object_key, content_type, size_bytes, sha256,
+                        publication_state, deletion_state, created_at, expires_at,
+                        deleted_at
+                    ) VALUES (
+                        %s, %s, %s, %s, %s, %s, %s, 'r2', %s, %s, %s, %s, %s, %s, %s,
+                        %s, %s, %s
+                    )
+                    """,
+                    (
+                        asset.asset_id,
+                        submission_id,
+                        run_id,
+                        generation,
+                        asset.asset_type,
+                        asset.moment_index,
+                        asset.safe_id,
+                        asset.bucket,
+                        asset.object_key,
+                        asset.content_type,
+                        asset.size_bytes,
+                        asset.sha256,
+                        asset.publication_state,
+                        asset.deletion_state,
+                        asset.created_at,
+                        asset.expires_at,
+                        asset.deleted_at,
+                    ),
+                )
+            conn.execute(
+                """
+                UPDATE published_reports
+                SET updated_at = %s
+                WHERE submission_id = %s
+                """,
+                (now, submission_id),
+            )
+
     def media_asset(
         self,
         submission_id: str,
@@ -648,6 +883,26 @@ class ReportStore:
                 (submission_id, asset_type, moment_index),
             ).fetchone()
         return None if row is None else _asset(row)
+
+    def list_active_media_assets(self, submission_id: str) -> list[PublishedAsset]:
+        """Verified retained clip/frame/thumbnail assets for the active run."""
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT a.*
+                FROM published_assets a
+                JOIN published_reports r ON r.submission_id = a.submission_id
+                WHERE a.submission_id = %s
+                  AND r.active_run_id = a.run_id
+                  AND r.publication_state = 'verified'
+                  AND a.publication_state = 'verified'
+                  AND a.deletion_state = 'retained'
+                  AND a.asset_type IN ('clip', 'frame', 'thumbnail')
+                ORDER BY a.moment_index NULLS LAST, a.asset_type
+                """,
+                (submission_id,),
+            ).fetchall()
+        return [_asset(row) for row in rows]
 
     def history_fields(
         self, submission_ids: Sequence[str]
@@ -677,17 +932,58 @@ class ReportStore:
     def merge_localized_cache(
         self, submission_id: str, entries: Mapping[str, Any], now: datetime
     ) -> None:
-        """Merge translation-cache entries into ``localized_cache``."""
+        """Merge translation-cache entries into ``localized_cache``.
+
+        When an incoming locale object shares the stored ``rules`` identity,
+        its ``entries`` map is merged into the existing ``entries`` map so
+        concurrent processes do not overwrite partial translations. When
+        ``rules`` differ or the locale is new, the incoming object replaces it.
+        """
+        payload = Jsonb(dict(entries))
         with self._conn() as conn:
             conn.execute(
                 """
                 UPDATE published_reports
-                SET localized_cache = localized_cache || %s::jsonb,
+                SET localized_cache = (
+                    SELECT COALESCE(
+                        jsonb_object_agg(merged.locale, merged.payload),
+                        '{}'::jsonb
+                    )
+                    FROM (
+                        SELECT key AS locale, value AS payload
+                        FROM jsonb_each(
+                            COALESCE(published_reports.localized_cache, '{}'::jsonb)
+                        )
+                        WHERE NOT (%s::jsonb ? key)
+                        UNION ALL
+                        SELECT
+                            incoming.key AS locale,
+                            CASE
+                                WHEN jsonb_typeof(existing.value) = 'object'
+                                 AND jsonb_typeof(incoming.value) = 'object'
+                                 AND (existing.value->>'rules')
+                                     IS NOT DISTINCT FROM (incoming.value->>'rules')
+                                 AND jsonb_typeof(existing.value->'entries') = 'object'
+                                 AND jsonb_typeof(incoming.value->'entries') = 'object'
+                                THEN incoming.value || jsonb_build_object(
+                                    'entries',
+                                    (existing.value->'entries')
+                                        || (incoming.value->'entries')
+                                )
+                                ELSE incoming.value
+                            END AS payload
+                        FROM jsonb_each(%s::jsonb) AS incoming(key, value)
+                        LEFT JOIN jsonb_each(
+                            COALESCE(published_reports.localized_cache, '{}'::jsonb)
+                        ) AS existing(key, value)
+                          ON existing.key = incoming.key
+                    ) AS merged
+                ),
                     updated_at = %s
                 WHERE submission_id = %s
                   AND publication_state = 'verified'
                 """,
-                (Jsonb(dict(entries)), now, submission_id),
+                (payload, payload, now, submission_id),
             )
 
     def set_localized_cache(

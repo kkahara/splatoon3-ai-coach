@@ -1,0 +1,844 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>M7 evaluation feedback</title>
+  <style>
+    :root {
+      --bg: #f4f1ea;
+      --ink: #1c1917;
+      --muted: #57534e;
+      --card: #fffdf8;
+      --line: #d6d3d1;
+      --accent: #0f766e;
+      --accent-ink: #ecfdf5;
+      --warn: #9a3412;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font: 15px/1.45 "IBM Plex Sans", "Segoe UI", sans-serif;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at top left, #dbeafe 0, transparent 40%),
+        linear-gradient(180deg, #f8fafc, var(--bg));
+      min-height: 100vh;
+    }
+    main {
+      max-width: 920px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+    h1 { font-size: 1.6rem; margin: 0 0 0.35rem; }
+    .lede { color: var(--muted); margin: 0 0 1.5rem; max-width: 42rem; }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 1rem 1.1rem 1.15rem;
+      margin-bottom: 1rem;
+    }
+    section h2 {
+      font-size: 0.95rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+      margin: 0 0 0.85rem;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem 1rem;
+    }
+    .grid .full { grid-column: 1 / -1; }
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 0.3rem;
+      font-size: 0.86rem;
+      font-weight: 600;
+    }
+    label span.hint {
+      font-weight: 400;
+      color: var(--muted);
+      font-size: 0.78rem;
+    }
+    input, select, textarea {
+      font: inherit;
+      padding: 0.5rem 0.6rem;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+    }
+    textarea { min-height: 5rem; resize: vertical; }
+    .dims label { font-weight: 600; }
+    .findings { display: flex; flex-direction: column; gap: 0.75rem; }
+    .finding {
+      border: 1px dashed var(--line);
+      border-radius: 10px;
+      padding: 0.75rem;
+      display: grid;
+      grid-template-columns: 1fr 1fr auto;
+      gap: 0.6rem;
+    }
+    .finding .note { grid-column: 1 / -1; }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin-top: 0.5rem;
+    }
+    button {
+      font: inherit;
+      font-weight: 600;
+      border: 0;
+      border-radius: 999px;
+      padding: 0.55rem 1rem;
+      cursor: pointer;
+      background: var(--accent);
+      color: var(--accent-ink);
+    }
+    button.secondary {
+      background: #e7e5e4;
+      color: var(--ink);
+    }
+    button.danger {
+      background: #fee2e2;
+      color: var(--warn);
+    }
+    pre {
+      margin: 0;
+      padding: 1rem;
+      overflow: auto;
+      background: #1c1917;
+      color: #f5f5f4;
+      border-radius: 10px;
+      font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+      white-space: pre-wrap;
+      word-break: break-word;
+      min-height: 12rem;
+    }
+    .banner {
+      background: #ecfeff;
+      border: 1px solid #a5f3fc;
+      color: #155e75;
+      border-radius: 10px;
+      padding: 0.75rem 0.9rem;
+      margin-bottom: 1rem;
+      font-size: 0.9rem;
+    }
+    .status { color: var(--muted); font-size: 0.85rem; min-height: 1.2rem; }
+    @media (max-width: 720px) {
+      .grid, .finding { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>M7 evaluation feedback</h1>
+    <p class="lede">
+      Fill one form per recording. Export downloads
+      <code>m7_evaluation.yaml</code> in the contract schema
+      (<code>m7-1</code>). This page does not call a model and does not write
+      into <code>coach_match/</code>.
+    </p>
+    <div class="banner">
+      The five formal matches are scored. <code>match_J</code> remains
+      selected with its locked freeze fields and artifact hashes filled.
+      Review recordings stay eligible. Do not score <code>match_H</code> or
+      <code>match_I</code>.
+    </div>
+
+    <form id="eval-form">
+      <section>
+        <h2>Recording</h2>
+        <div class="grid">
+          <label class="full">
+            VOD
+            <span class="hint">Sets vod_ref and suggests game_language</span>
+            <select id="vod_choice" required></select>
+          </label>
+          <label>
+            vod
+            <select id="vod">
+              <option value="available" selected>available</option>
+              <option value="unavailable">unavailable</option>
+            </select>
+          </label>
+          <label>
+            game_language
+            <span class="hint">Prefer vision_manifest analysis.language when known</span>
+            <select id="game_language">
+              <option value="en">en</option>
+              <option value="ja">ja</option>
+              <option value="fr">fr</option>
+              <option value="es">es</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Identity and provenance</h2>
+        <div class="grid">
+          <label>
+            evaluation_id
+            <input id="evaluation_id" required />
+          </label>
+          <label>
+            analysis_id
+            <input id="analysis_id" required placeholder="from context.json" />
+          </label>
+          <label class="full">
+            analysis_dir
+            <input id="analysis_dir" required placeholder="path to analysis directory" />
+          </label>
+          <label>
+            battle_mode_id
+            <select id="battle_mode_id">
+              <option value="">null</option>
+              <option value="turf_war">turf_war</option>
+              <option value="splat_zones">splat_zones</option>
+              <option value="rainmaker">rainmaker</option>
+              <option value="tower_control">tower_control</option>
+              <option value="clam_blitz">clam_blitz</option>
+            </select>
+          </label>
+          <label>
+            evaluator
+            <input id="evaluator" required placeholder="name or pseudonym" />
+          </label>
+          <label>
+            evaluated_at (UTC)
+            <input id="evaluated_at" required />
+          </label>
+          <label>
+            death_band (index only)
+            <span class="hint">Not written into m7_evaluation.yaml; use in dataset_index.md</span>
+            <select id="death_band">
+              <option value="zero_or_low">zero_or_low (0–2)</option>
+              <option value="unknown">unknown (3–4 or unavailable)</option>
+              <option value="higher">higher (5+)</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Frozen coaching identity</h2>
+        <div class="grid">
+          <label class="full">
+            context_sha256
+            <input id="context_sha256" required pattern="[0-9a-fA-F]{64}" placeholder="64 hex chars" />
+          </label>
+          <label class="full">
+            report_sha256
+            <input id="report_sha256" required pattern="[0-9a-fA-F]{64}" placeholder="64 hex chars" />
+          </label>
+          <label class="full">
+            execution_sha256
+            <input id="execution_sha256" required pattern="[0-9a-fA-F]{64}" placeholder="64 hex chars" />
+          </label>
+          <label>
+            execution_outcome
+            <select id="execution_outcome">
+              <option value="success" selected>success</option>
+            </select>
+          </label>
+          <label>
+            call_count
+            <input id="call_count" type="number" min="1" value="1" required />
+          </label>
+          <label>
+            provider
+            <span class="hint">Locked M7 value</span>
+            <input id="provider" value="openai" required />
+          </label>
+          <label>
+            model
+            <span class="hint">Copy from execution.json</span>
+            <input id="model" value="gpt-5.6-luna" required placeholder="from execution.json" />
+          </label>
+          <label>
+            prompt_version
+            <input id="prompt_version" value="coach_match_system.txt" required />
+          </label>
+          <label class="full">
+            system_prompt_sha256
+            <span class="hint">Locked prompt hash from the M7 contract</span>
+            <input id="system_prompt_sha256" required pattern="[0-9a-fA-F]{64}" value="18916f31eafd2745ca19ae6b62f8dd4ddc376a363ea58a8b71a30c926ef01f13" />
+          </label>
+          <label>
+            payload_format
+            <input id="payload_format" value="original_v1" required />
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>M5 audit (optional)</h2>
+        <div class="grid">
+          <label>
+            m5_audit.ran
+            <select id="m5_ran">
+              <option value="false" selected>false</option>
+              <option value="true">true</option>
+            </select>
+          </label>
+          <label class="full">
+            m5_audit.codes
+            <span class="hint">M5 codes only. Hold Ctrl/Cmd to multi-select.</span>
+            <select id="m5_codes" multiple size="3">
+              <option value="value_not_in_cited_records">value_not_in_cited_records</option>
+              <option value="unobservable_claim">unobservable_claim</option>
+              <option value="causal_claim_not_qualified">causal_claim_not_qualified</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Dimensions</h2>
+        <div class="grid dims">
+          <label>
+            evidence_fidelity
+            <select id="evidence_fidelity" required>
+              <option value="pass">pass</option>
+              <option value="mixed">mixed</option>
+              <option value="fail">fail</option>
+            </select>
+          </label>
+          <label>
+            coaching_usefulness
+            <select id="coaching_usefulness" required>
+              <option value="pass">pass</option>
+              <option value="mixed">mixed</option>
+              <option value="fail">fail</option>
+            </select>
+          </label>
+          <label>
+            qualification
+            <select id="qualification" required>
+              <option value="pass">pass</option>
+              <option value="mixed">mixed</option>
+              <option value="fail">fail</option>
+            </select>
+          </label>
+          <label>
+            holistic_coherence
+            <select id="holistic_coherence" required>
+              <option value="pass">pass</option>
+              <option value="mixed">mixed</option>
+              <option value="fail">fail</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section>
+        <h2>Findings</h2>
+        <div id="findings" class="findings"></div>
+        <div class="actions">
+          <button type="button" class="secondary" id="add-finding">Add finding</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>Notes and recommendation</h2>
+        <div class="grid">
+          <label class="full">
+            notes
+            <textarea id="notes" placeholder="Free text. Not parsed."></textarea>
+          </label>
+          <label>
+            recommendation_for_this_match
+            <select id="recommendation_for_this_match">
+              <option value="none">none</option>
+              <option value="prompt">prompt</option>
+              <option value="knowledge">knowledge</option>
+              <option value="evidence">evidence</option>
+              <option value="other">other</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <div class="actions">
+        <button type="button" id="preview">Preview YAML</button>
+        <button type="button" id="download">Download YAML</button>
+        <button type="button" class="secondary" id="copy">Copy YAML</button>
+      </div>
+      <p class="status" id="status"></p>
+    </form>
+
+    <section>
+      <h2>YAML preview</h2>
+      <pre id="yaml-out"># Preview appears here</pre>
+    </section>
+  </main>
+
+  <script>
+    const MOVIES_ROOT = "/Users/kenjikahara/Movies";
+    const LOCK = {
+      provider: "openai",
+      model: "gpt-5.6-luna",
+      prompt_version: "coach_match_system.txt",
+      system_prompt_sha256: "18916f31eafd2745ca19ae6b62f8dd4ddc376a363ea58a8b71a30c926ef01f13",
+      payload_format: "original_v1",
+    };
+    const RECORDINGS = [
+      {
+        file: "ja_2026-12-16 19-43-24.mp4",
+        language: "ja",
+        slug: "match_J",
+        analysis_dir: "evaluations/m7/formal/match_J",
+        analysis_id: "f5c7701d14f4e894ab4c0596566460fdc477fad95fd353f42c0572ae6ea9bac4",
+        battle_mode_id: "splat_zones",
+        death_band: "unknown",
+        context_sha256: "87ef116647cc2e42cc4cce7bde4298a551e9126871ca11df4a472541065d5b51",
+        report_sha256: "8f6611e34e7105201c8b7e59269a4ade3d1f52bedee59f50626f54e9a7a016b2",
+        execution_sha256: "b2b151a81541752855a5df877ac5e220fd0f3942411ce2aadd5a68731e0a2145",
+        label: "match_J · scored",
+      },
+      {
+        file: "en_--2026-10-21 20-24-49.mov",
+        language: "en",
+        slug: "match_D",
+        analysis_dir: "evaluations/m7/formal/match_D",
+        analysis_id: "4601451a906671d977892abf533faf01b99bc3b12736fbe9656ee0a6034b8a70",
+        battle_mode_id: "tower_control",
+        death_band: "unknown",
+        label: "match_D · scored",
+      },
+      {
+        file: "ja_2026-11-07 12-35-57.mov",
+        language: "ja",
+        slug: "match_E",
+        analysis_dir: "evaluations/m7/formal/match_E",
+        analysis_id: "e30f24faf02ec627dddfbae3d3c158a58677e92379a9288345773f60a26be881",
+        battle_mode_id: "tower_control",
+        death_band: "zero_or_low",
+        label: "match_E · scored",
+      },
+      {
+        file: "ja_2026-12-16 17-48-38.mp4",
+        language: "ja",
+        slug: "match_F",
+        analysis_dir: "evaluations/m7/formal/match_F",
+        analysis_id: "87c78cd702cb05ec9aacd7afbcc2571486c379369297b4cc06ff8ae5c6d7932f",
+        battle_mode_id: "rainmaker",
+        death_band: "higher",
+        label: "match_F · scored",
+      },
+      {
+        file: "en_--2026-10-21 20-13-29.mov",
+        language: "en",
+        slug: "match_G",
+        analysis_dir: "evaluations/m7/formal/match_G",
+        analysis_id: "a063c5c916c91e0e8d603a17c1ebfd84f7afa472548abcdd701009e77e5728ca",
+        battle_mode_id: "rainmaker",
+        death_band: "higher",
+        label: "match_G · scored",
+      },
+      {
+        file: "ja_2026-12-16 19-01-06.mp4",
+        language: "ja",
+        slug: "match_H",
+        analysis_dir: "evaluations/m7/formal/match_H",
+        analysis_id: "3ff1c84709d9aedfefb69572ca0488694bf8c6546d2c0cef2e60ccb8875f1493",
+        battle_mode_id: "splat_zones",
+        death_band: "zero_or_low",
+        label: "match_H · run failure, not scorable",
+      },
+      {
+        file: "ja_2026-12-16 19-27-32.mp4",
+        language: "ja",
+        slug: "match_I",
+        analysis_dir: "evaluations/m7/formal/match_I",
+        analysis_id: "ad507a6de2a87af52f918cc03205fb1555d2a6fb9020c4a49e2124d473ce46e6",
+        battle_mode_id: "splat_zones",
+        death_band: "unknown",
+        label: "match_I · payload over input limit",
+      },
+      {
+        file: "ja_2026-10-31 11-11-19.mov",
+        language: "ja",
+        slug: "ja_2026-10-31_11-11-19",
+        analysis_dir: "evaluations/m7/retired/ja_2026-10-31_11-11-19",
+        analysis_id: "c6c34b4d21f8bb972a6ebcfbc11b714b363f0a67e07810229cab2f604fe82c55",
+        battle_mode_id: "turf_war",
+        death_band: "unknown",
+        label: "retired ja turf war",
+      },
+      {
+        file: "ja_2026-11-07 11-13-14.mov",
+        language: "ja",
+        slug: "match_B",
+        analysis_dir: "evaluations/m7/retired/match_B",
+        analysis_id: "a614cd444507179e40e1a793ee63e3e2c41250820dea5a3efed4632cf5adb69f",
+        battle_mode_id: "rainmaker",
+        death_band: "higher",
+        label: "retired match_B",
+      },
+      {
+        file: "en_playerview_RCWX-8B5F-8MSH-CC7R_2026-11-05 17-14-21.mov",
+        language: "en",
+        slug: "en-playerview-rcwx-2026-11-05",
+        label: "legacy playerview",
+      },
+      {
+        file: "ja_2026-10-26 22-55-21.mov",
+        language: "ja",
+        slug: "ja-2026-10-26-22-55-21",
+        label: "legacy",
+      },
+      {
+        file: "en_2026-10-25 23-03-15.mov",
+        language: "en",
+        slug: "en-2026-10-25-23-03-15",
+        label: "legacy",
+      },
+      {
+        file: "en-2026-10-18 23-26-44.mov",
+        language: "en",
+        slug: "en-2026-10-18-23-26-44",
+        label: "legacy",
+      },
+    ];
+
+    const FINDING_CODES = [
+      "fabricated_observation",
+      "unsupported_number_or_state",
+      "unqualified_causal_claim",
+      "generic_advice",
+      "advice_despite_thin_evidence",
+      "internal_contradiction",
+      "missed_salient_sequence",
+      "knowledge_misapplied",
+      "knowledge_gap",
+      "prompt_instruction_failure",
+      "other",
+    ];
+
+    const DIMENSIONS = [
+      "evidence_fidelity",
+      "coaching_usefulness",
+      "qualification",
+      "holistic_coherence",
+    ];
+
+    const vodChoice = document.getElementById("vod_choice");
+    const findingsEl = document.getElementById("findings");
+    const yamlOut = document.getElementById("yaml-out");
+    const statusEl = document.getElementById("status");
+
+    function utcNow() {
+      return new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
+    }
+
+    function yyyymmdd() {
+      return new Date().toISOString().slice(0, 10).replace(/-/g, "");
+    }
+
+    function selectedRecording() {
+      return RECORDINGS[Number(vodChoice.value)];
+    }
+
+    function vodPath(rec) {
+      return `${MOVIES_ROOT}/${rec.file}`;
+    }
+
+    function applyRecordingDefaults(forceIds) {
+      const rec = selectedRecording();
+      const analysisId = rec.analysis_id || rec.slug;
+      const analysisDir = rec.analysis_dir || `analysis/${rec.slug}`;
+      document.getElementById("game_language").value = rec.language;
+      document.getElementById("vod").value = "available";
+      if (forceIds || !document.getElementById("analysis_id").value) {
+        document.getElementById("analysis_id").value = analysisId;
+      }
+      if (forceIds || !document.getElementById("analysis_dir").value) {
+        document.getElementById("analysis_dir").value = analysisDir;
+      }
+      if (forceIds || !document.getElementById("evaluation_id").value) {
+        const aid = document.getElementById("analysis_id").value || analysisId;
+        document.getElementById("evaluation_id").value = `m7-${aid}-${yyyymmdd()}`;
+      }
+      if (rec.battle_mode_id !== undefined) {
+        document.getElementById("battle_mode_id").value = rec.battle_mode_id ?? "";
+      }
+      if (rec.death_band) {
+        document.getElementById("death_band").value = rec.death_band;
+      }
+      document.getElementById("provider").value = LOCK.provider;
+      document.getElementById("model").value = LOCK.model;
+      document.getElementById("prompt_version").value = LOCK.prompt_version;
+      document.getElementById("system_prompt_sha256").value = LOCK.system_prompt_sha256;
+      document.getElementById("payload_format").value = LOCK.payload_format;
+      document.getElementById("context_sha256").value = rec.context_sha256 || "";
+      document.getElementById("report_sha256").value = rec.report_sha256 || "";
+      document.getElementById("execution_sha256").value = rec.execution_sha256 || "";
+    }
+
+    function optionHtml(values) {
+      return values.map((v) => `<option value="${v}">${v}</option>`).join("");
+    }
+
+    function addFinding(preset) {
+      const row = document.createElement("div");
+      row.className = "finding";
+      row.innerHTML = `
+        <label>
+          code
+          <select class="finding-code">${optionHtml(FINDING_CODES)}</select>
+        </label>
+        <label>
+          dimension
+          <select class="finding-dimension">${optionHtml(DIMENSIONS)}</select>
+        </label>
+        <button type="button" class="danger remove">Remove</button>
+        <label class="note">
+          note
+          <textarea class="finding-note" required placeholder="One or two sentences"></textarea>
+        </label>
+      `;
+      if (preset) {
+        row.querySelector(".finding-code").value = preset.code || FINDING_CODES[0];
+        row.querySelector(".finding-dimension").value =
+          preset.dimension || DIMENSIONS[0];
+        row.querySelector(".finding-note").value = preset.note || "";
+      }
+      row.querySelector(".remove").addEventListener("click", () => row.remove());
+      findingsEl.appendChild(row);
+    }
+
+    function selectedMulti(select) {
+      return Array.from(select.selectedOptions).map((o) => o.value);
+    }
+
+    function foldNotes(text) {
+      const cleaned = text.replace(/\r\n/g, "\n").trim();
+      if (!cleaned) return '""';
+      const indented = cleaned
+        .split("\n")
+        .map((line) => `  ${line}`)
+        .join("\n");
+      return `>\n${indented}`;
+    }
+
+    function q(value) {
+      if (value === null) return "null";
+      return JSON.stringify(String(value));
+    }
+
+    function buildRecord() {
+      const rec = selectedRecording();
+      const analysisId = document.getElementById("analysis_id").value.trim();
+      const battle = document.getElementById("battle_mode_id").value;
+      const model = document.getElementById("model").value.trim();
+      const callCount = Number(document.getElementById("call_count").value);
+      const findings = Array.from(findingsEl.querySelectorAll(".finding")).map(
+        (row) => ({
+          code: row.querySelector(".finding-code").value,
+          dimension: row.querySelector(".finding-dimension").value,
+          note: row.querySelector(".finding-note").value.trim(),
+        })
+      );
+      if (findings.some((f) => !f.note)) {
+        throw new Error("Each finding needs a note.");
+      }
+      if (callCount !== 1) {
+        throw new Error("Scorable runs require call_count: 1.");
+      }
+
+      return {
+        evaluation_schema_version: "m7-1",
+        evaluation_id: document.getElementById("evaluation_id").value.trim(),
+        analysis_dir: document.getElementById("analysis_dir").value.trim(),
+        analysis_id: analysisId,
+        battle_mode_id: battle === "" ? null : battle,
+        game_language: document.getElementById("game_language").value,
+        evaluator: document.getElementById("evaluator").value.trim(),
+        evaluated_at: document.getElementById("evaluated_at").value.trim(),
+        vod: document.getElementById("vod").value,
+        vod_ref: document.getElementById("vod").value === "available"
+          ? vodPath(rec)
+          : null,
+        frozen: {
+          context_sha256: document.getElementById("context_sha256").value.trim().toLowerCase(),
+          report_sha256: document.getElementById("report_sha256").value.trim().toLowerCase(),
+          execution_sha256: document
+            .getElementById("execution_sha256")
+            .value.trim()
+            .toLowerCase(),
+          execution_outcome: document.getElementById("execution_outcome").value,
+          call_count: callCount,
+          provider: document.getElementById("provider").value.trim(),
+          model: model === "" ? null : model,
+          prompt_version: document.getElementById("prompt_version").value.trim(),
+          system_prompt_sha256: document
+            .getElementById("system_prompt_sha256")
+            .value.trim()
+            .toLowerCase(),
+          payload_format: document.getElementById("payload_format").value.trim(),
+        },
+        m5_audit: {
+          ran: document.getElementById("m5_ran").value === "true",
+          codes: selectedMulti(document.getElementById("m5_codes")),
+        },
+        dimensions: {
+          evidence_fidelity: document.getElementById("evidence_fidelity").value,
+          coaching_usefulness: document.getElementById("coaching_usefulness").value,
+          qualification: document.getElementById("qualification").value,
+          holistic_coherence: document.getElementById("holistic_coherence").value,
+        },
+        findings,
+        notes: document.getElementById("notes").value,
+        recommendation_for_this_match: document.getElementById(
+          "recommendation_for_this_match"
+        ).value,
+        _meta: {
+          death_band: document.getElementById("death_band").value,
+          recording_file: rec.file,
+        },
+      };
+    }
+
+    function toYaml(record) {
+      const lines = [];
+      lines.push("evaluation_schema_version: m7-1");
+      lines.push(`evaluation_id: ${q(record.evaluation_id)}`);
+      lines.push(`analysis_dir: ${q(record.analysis_dir)}`);
+      lines.push(`analysis_id: ${q(record.analysis_id)}`);
+      lines.push(
+        `battle_mode_id: ${
+          record.battle_mode_id === null ? "null" : q(record.battle_mode_id)
+        }`
+      );
+      lines.push(`game_language: ${record.game_language}`);
+      lines.push(`evaluator: ${q(record.evaluator)}`);
+      lines.push(`evaluated_at: ${q(record.evaluated_at)}`);
+      lines.push(`vod: ${record.vod}`);
+      lines.push(
+        `vod_ref: ${record.vod_ref === null ? "null" : q(record.vod_ref)}`
+      );
+      lines.push("");
+      lines.push("frozen:");
+      lines.push(`  context_sha256: ${q(record.frozen.context_sha256)}`);
+      lines.push(`  report_sha256: ${q(record.frozen.report_sha256)}`);
+      lines.push(`  execution_sha256: ${q(record.frozen.execution_sha256)}`);
+      lines.push(`  execution_outcome: ${record.frozen.execution_outcome}`);
+      lines.push(`  call_count: ${record.frozen.call_count}`);
+      lines.push(`  provider: ${record.frozen.provider}`);
+      lines.push(
+        `  model: ${
+          record.frozen.model === null ? "null" : q(record.frozen.model)
+        }`
+      );
+      lines.push(`  prompt_version: ${q(record.frozen.prompt_version)}`);
+      lines.push(`  system_prompt_sha256: ${q(record.frozen.system_prompt_sha256)}`);
+      lines.push(`  payload_format: ${record.frozen.payload_format}`);
+      lines.push("");
+      lines.push("m5_audit:");
+      lines.push(`  ran: ${record.m5_audit.ran ? "true" : "false"}`);
+      if (record.m5_audit.codes.length === 0) {
+        lines.push("  codes: []");
+      } else {
+        lines.push("  codes:");
+        for (const code of record.m5_audit.codes) {
+          lines.push(`    - ${code}`);
+        }
+      }
+      lines.push("");
+      lines.push("dimensions:");
+      for (const key of DIMENSIONS) {
+        lines.push(`  ${key}: ${record.dimensions[key]}`);
+      }
+      lines.push("");
+      if (record.findings.length === 0) {
+        lines.push("findings: []");
+      } else {
+        lines.push("findings:");
+        for (const item of record.findings) {
+          lines.push(`  - code: ${item.code}`);
+          lines.push(`    dimension: ${item.dimension}`);
+          lines.push(`    note: ${q(item.note)}`);
+        }
+      }
+      lines.push(`notes: ${foldNotes(record.notes)}`);
+      lines.push(
+        `recommendation_for_this_match: ${record.recommendation_for_this_match}`
+      );
+      lines.push("");
+      lines.push("# Operator index helper (not part of m7-1 schema):");
+      lines.push(`# death_band: ${record._meta.death_band}`);
+      lines.push(`# recording_file: ${q(record._meta.recording_file)}`);
+      return `${lines.join("\n")}\n`;
+    }
+
+    function setStatus(message) {
+      statusEl.textContent = message;
+    }
+
+    function preview() {
+      try {
+        if (!document.getElementById("eval-form").reportValidity()) {
+          setStatus("Fix the highlighted fields first.");
+          return null;
+        }
+        const yaml = toYaml(buildRecord());
+        yamlOut.textContent = yaml;
+        setStatus("YAML preview updated.");
+        return yaml;
+      } catch (err) {
+        setStatus(err.message || String(err));
+        return null;
+      }
+    }
+
+    function downloadYaml() {
+      const yaml = preview();
+      if (!yaml) return;
+      const id = document.getElementById("evaluation_id").value.trim() || "m7";
+      const blob = new Blob([yaml], { type: "text/yaml;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "m7_evaluation.yaml";
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatus(`Downloaded m7_evaluation.yaml (${id}).`);
+    }
+
+    async function copyYaml() {
+      const yaml = preview();
+      if (!yaml) return;
+      await navigator.clipboard.writeText(yaml);
+      setStatus("YAML copied to the clipboard.");
+    }
+
+    RECORDINGS.forEach((rec, index) => {
+      const opt = document.createElement("option");
+      opt.value = String(index);
+      opt.textContent = rec.label ? `${rec.file} — ${rec.label}` : rec.file;
+      vodChoice.appendChild(opt);
+    });
+
+    document.getElementById("evaluated_at").value = utcNow();
+    applyRecordingDefaults(true);
+
+    vodChoice.addEventListener("change", () => applyRecordingDefaults(true));
+    document.getElementById("analysis_id").addEventListener("change", () => {
+      const aid = document.getElementById("analysis_id").value.trim() || "match";
+      document.getElementById("evaluation_id").value = `m7-${aid}-${yyyymmdd()}`;
+    });
+    document.getElementById("add-finding").addEventListener("click", () => addFinding());
+    document.getElementById("preview").addEventListener("click", preview);
+    document.getElementById("download").addEventListener("click", downloadYaml);
+    document.getElementById("copy").addEventListener("click", copyYaml);
+  </script>
+</body>
+</html>

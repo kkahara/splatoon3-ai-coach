@@ -74,6 +74,7 @@ class Stage(StrEnum):
     ANALYZE = "analyze"
     COACH_INPUTS = "coach_inputs"
     COACH_PROTOTYPE = "coach_prototype"
+    COACH_MATCH = "coach_match"
     FRAMES = "frames"
 
 
@@ -192,7 +193,8 @@ _SCHEMA = (
         finished_at timestamptz,
         failed_stage text CHECK (
             failed_stage IS NULL OR failed_stage IN (
-                'analyze', 'coach_inputs', 'coach_prototype', 'frames'
+                'analyze', 'coach_inputs', 'coach_prototype', 'coach_match',
+                'frames'
             )
         ),
         error_code text,
@@ -223,7 +225,8 @@ _SCHEMA = (
         ),
         stage text CHECK (
             stage IS NULL OR stage IN (
-                'analyze', 'coach_inputs', 'coach_prototype', 'frames'
+                'analyze', 'coach_inputs', 'coach_prototype', 'coach_match',
+                'frames'
             )
         ),
         detail jsonb NOT NULL DEFAULT '{}'::jsonb,
@@ -236,6 +239,28 @@ _SCHEMA = (
     """,
     "CREATE INDEX IF NOT EXISTS job_events_run ON job_events (run_id, at, id)",
     "CREATE INDEX IF NOT EXISTS job_events_at ON job_events (at, id)",
+    # Widen stage allowlists on existing installs. Previous stages stay valid so
+    # a rolled-back unit_v1 application can keep writing against this schema.
+    "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_failed_stage_check",
+    """
+    ALTER TABLE job_runs ADD CONSTRAINT job_runs_failed_stage_check
+        CHECK (
+            failed_stage IS NULL OR failed_stage IN (
+                'analyze', 'coach_inputs', 'coach_prototype', 'coach_match',
+                'frames'
+            )
+        )
+    """,
+    "ALTER TABLE job_events DROP CONSTRAINT IF EXISTS job_events_stage_check",
+    """
+    ALTER TABLE job_events ADD CONSTRAINT job_events_stage_check
+        CHECK (
+            stage IS NULL OR stage IN (
+                'analyze', 'coach_inputs', 'coach_prototype', 'coach_match',
+                'frames'
+            )
+        )
+    """,
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS pipeline_version text",
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS package_version text",
     "ALTER TABLE job_runs ADD COLUMN IF NOT EXISTS evidence_version integer",

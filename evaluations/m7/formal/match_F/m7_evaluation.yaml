@@ -1,0 +1,46 @@
+evaluation_schema_version: m7-1
+evaluation_id: "m7-87c78cd702cb05ec9aacd7afbcc2571486c379369297b4cc06ff8ae5c6d7932f-20261217"
+analysis_dir: "evaluations/m7/formal/match_F"
+analysis_id: "87c78cd702cb05ec9aacd7afbcc2571486c379369297b4cc06ff8ae5c6d7932f"
+battle_mode_id: "rainmaker"
+game_language: ja
+evaluator: "Kenji"
+evaluated_at: "2026-12-17T00:37:12Z"
+vod: available
+vod_ref: "/Users/kenjikahara/Movies/ja_2026-12-16 17-48-38.mp4"
+
+frozen:
+  context_sha256: "967e909b0d2c894c0a5eac1ee8c3c91604e342f5cdf08bc79d6e16c3a0c12556"
+  report_sha256: "07509ba6ec0c5a7e79b585d6c5f27cbda2026d13d15a99224c904f9f972c7d75"
+  execution_sha256: "1ff4456438f356c8d493f6f3ce442eecee979f39704bf5cbc7eb9bbe24712fe6"
+  execution_outcome: success
+  call_count: 1
+  provider: openai
+  model: "gpt-5.6-luna"
+  prompt_version: "coach_match_system.txt"
+  system_prompt_sha256: "18916f31eafd2745ca19ae6b62f8dd4ddc376a363ea58a8b71a30c926ef01f13"
+  payload_format: original_v1
+
+m5_audit:
+  ran: false
+  codes: []
+
+dimensions:
+  evidence_fidelity: mixed
+  coaching_usefulness: pass
+  qualification: pass
+  holistic_coherence: pass
+
+findings:
+  - code: fabricated_observation
+    dimension: evidence_fidelity
+    note: "\"The match began with a short early numbers advantage\" probably didn't happen"
+  - code: generic_advice
+    dimension: coaching_usefulness
+    note: "\"You consistently returned to active play after each documented death\" - not worth mentioning."
+notes: ""
+recommendation_for_this_match: none
+
+# Operator index helper (not part of m7-1 schema):
+# death_band: higher
+# recording_file: "ja_2026-12-16 17-48-38.mp4"

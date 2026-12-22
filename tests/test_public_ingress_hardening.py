@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
-from public_site.media_probe import probe_file
+from public_site.media_probe import ProbeRejected, probe_file
 from public_site.request_limits import BodyTooLarge, read_limited_body
 from public_site.settings import PublicSettings
 
@@ -59,6 +59,7 @@ def test_stripe_webhook_rejects_oversized_payload_before_signature(
     from public_site.media_probe import ProbeFacts
     from public_site.store import PublicStore
     from public_site.stripe_checkout import CheckoutSignatureError
+
     from splatoon3_ai_coach.config.paths import default_config_path
 
     settings = _settings(
@@ -106,6 +107,7 @@ def test_dev_upload_put_is_bounded_by_grant_size_not_settings_cap(
     from public_site.app import create_app
     from public_site.media_probe import ProbeFacts
     from public_site.store import PublicStore
+
     from splatoon3_ai_coach.config.paths import default_config_path
 
     settings = _settings(
@@ -165,9 +167,9 @@ def test_probe_file_passes_local_protocol_whitelist(
     settings = _settings(tmp_path)
     path = tmp_path / "clip.mp4"
     path.write_bytes(b"not-a-real-video")
-    with pytest.raises(Exception):
+    with pytest.raises(ProbeRejected):
         probe_file(path, settings)
     assert captured
     argv = captured[0]
-    assert "-proto_whitelist" in argv
-    assert argv[argv.index("-proto_whitelist") + 1] == "file,crypto"
+    assert "-protocol_whitelist" in argv
+    assert argv[argv.index("-protocol_whitelist") + 1] == "file,crypto"

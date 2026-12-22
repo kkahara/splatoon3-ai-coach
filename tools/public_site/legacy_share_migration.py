@@ -77,7 +77,7 @@ class _InternalPointer:
 
 def opaque_ref(token_hash: str) -> str:
     """Stable non-reversible label for ops correlation (not a lookup key)."""
-    digest = hashlib.sha256(f"s8-c2|{token_hash}".encode("utf-8")).hexdigest()
+    digest = hashlib.sha256(f"s8-c2|{token_hash}".encode()).hexdigest()
     return digest[:12]
 
 

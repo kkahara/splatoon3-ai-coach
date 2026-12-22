@@ -301,8 +301,11 @@ def _write_inputs(
 
 def _write_prototypes(analysis: Path, safe_ids: list[str]) -> None:
     """Write prototype artifacts for every unit into one shared index."""
-    from splatoon3_ai_coach.coach.artifacts import PrototypeIndex, PrototypeIndexEntry
-    from splatoon3_ai_coach.coach.artifacts import write_assessment_artifacts
+    from splatoon3_ai_coach.coach.artifacts import (
+        PrototypeIndex,
+        PrototypeIndexEntry,
+        write_assessment_artifacts,
+    )
     from splatoon3_ai_coach.coach.llm_client import CoachingAssessment
 
     prototype = analysis / "coach_prototype"

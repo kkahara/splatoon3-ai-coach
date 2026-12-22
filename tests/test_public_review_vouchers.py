@@ -398,30 +398,47 @@ def test_guest_verification_redeems_on_the_original_request(review) -> None:
     assert len(review.app.state.service.recordings.database.snapshots()) == 1
 
 
-def _voucher_action(client: TestClient, submission_id: str, action: str, version: int, **extra):
+def _voucher_action(
+    client: TestClient, submission_id: str, action: str, version: int, **extra
+):
     return client.post(
         f"/api/admin/recordings/{submission_id}/actions",
-        json={"action": action, "expected_version": version, "note": "Replay unavailable", **extra},
+        json={
+            "action": action,
+            "expected_version": version,
+            "note": "Replay unavailable",
+            **extra,
+        },
     )
 
 
-def test_a_flagged_voucher_job_closes_without_refund_and_keeps_the_voucher(review) -> None:
+def test_a_flagged_voucher_job_closes_without_refund_and_keeps_the_voucher(
+    review,
+) -> None:
     issued = _issue(review, "review_code")
     created = _pending_guest(review, issued.code)
     _verify_guest(review)
     submission_id = created["submission_id"]
     _login(review, admin=True)
-    version = review.get(f"/api/admin/recordings/{submission_id}").json()["job"]["version"]
-    assert _voucher_action(review, submission_id, "close_without_refund", version).status_code == 409
+    detail = review.get(f"/api/admin/recordings/{submission_id}").json()
+    version = detail["job"]["version"]
+    refused = _voucher_action(
+        review, submission_id, "close_without_refund", version
+    )
+    assert refused.status_code == 409
     flagged = _voucher_action(review, submission_id, "recording_failed", version)
     version = flagged.json()["job"]["version"]
     refund = _voucher_action(
         review, submission_id, "record_refund", version, refund_reference="re_x"
     )
     assert refund.status_code == 400 and "nothing to refund" in refund.json()["detail"]
-    blank = _voucher_action(review, submission_id, "close_without_refund", version, note=" ")
+    blank = _voucher_action(
+        review, submission_id, "close_without_refund", version, note=" "
+    )
     assert blank.status_code == 400
-    stale = _voucher_action(review, submission_id, "close_without_refund", version - 1)
+    stale = _voucher_action(
+        review, submission_id, "close_without_refund", version - 1
+    )
     assert stale.status_code == 409
     closed = _voucher_action(review, submission_id, "close_without_refund", version)
     assert closed.status_code == 200, closed.text
@@ -429,11 +446,20 @@ def test_a_flagged_voucher_job_closes_without_refund_and_keeps_the_voucher(revie
     kinds = [event["kind"] for event in closed.json()["events"]]
     assert kinds.count("close_without_refund") == 1
     acquisition = _acquisition(review, submission_id)
-    for field in ("review_code", "target_player_name", "requested_email", "contact_verified_at"):
+    for field in (
+        "review_code",
+        "target_player_name",
+        "requested_email",
+        "contact_verified_at",
+    ):
         assert acquisition[field] is None, field
     assert acquisition["sensitive_data_purged_at"] is not None
     snapshot = acquisition["submission_snapshot"]
-    assert (snapshot["email"], snapshot["display_name"], snapshot["user_id"]) == (None, None, None)
+    assert (
+        snapshot["email"],
+        snapshot["display_name"],
+        snapshot["user_id"],
+    ) == (None, None, None)
     assert snapshot["notify"] is False
     gate = _gate(review, submission_id)
     assert (gate.payment_state, gate.voucher_state) == ("not_required", "redeemed")
@@ -449,7 +475,8 @@ def test_interrupted_redemption_is_recovered_by_reconcile(review, monkeypatch) -
     svc = review.app.state.service
     database = svc.recordings.database
 
-    def crash() -> None:
+    def crash(*, max_open: int | None = None) -> None:
+        del max_open
         raise RuntimeError("process stopped after the redemption committed")
 
     monkeypatch.setattr(database, "reconcile", crash)

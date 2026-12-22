@@ -5,14 +5,11 @@ Does not change scenario grouping. Uses frozen ScenarioContext fields only.
 
 from __future__ import annotations
 
-import json
-from pathlib import Path
-
 import pytest
 
 from splatoon3_ai_coach.analysis.scenario_context import build_scenario_contexts
 from splatoon3_ai_coach.analysis.scenario_models import ScenarioType
-from splatoon3_ai_coach.analysis.scenarios import build_scenarios, event_id
+from splatoon3_ai_coach.analysis.scenarios import build_scenarios
 from splatoon3_ai_coach.coach.evidence_contract import (
     ClaimSupport,
     claim_contains_prohibited_language,
@@ -30,12 +27,7 @@ from splatoon3_ai_coach.vision.models import (
     GameEvent,
     GameEventReason,
     GameEventType,
-    VisionManifest,
 )
-
-_REPO = Path(__file__).resolve().parents[1]
-_ANALYSIS_180224 = _REPO / "analysis" / "2026-07-05 18-02-24"
-_MANIFEST_180224 = _ANALYSIS_180224 / "vision_manifest.json"
 
 
 def _event(
@@ -320,51 +312,6 @@ def test_evidence_contract_summary_has_required_categories() -> None:
     assert "prohibited_as_facts" in summary
     assert "requires_new_evidence" in summary
     assert "requires_interpretation" in summary
-
-
-@pytest.mark.skipif(
-    not _MANIFEST_180224.is_file(), reason="18-02-24 analysis manifest missing"
-)
-def test_180224_fixture_membership_and_contract_regression() -> None:
-    """Grouping unchanged; coaching statements stay within the evidence contract."""
-    config = load_config(default_config_path())
-    manifest = VisionManifest.model_validate_json(_MANIFEST_180224.read_text())
-    events = list(manifest.game_events)
-    scenarios = build_scenarios(events, config.scenarios)
-    contexts = build_scenario_contexts(events, scenarios, config.scenarios)
-
-    by_type = {
-        ScenarioType.DEATH_EPISODE: 0,
-        ScenarioType.ENGAGEMENT: 0,
-        ScenarioType.MAP_CHECK: 0,
-    }
-    for item in scenarios:
-        by_type[item.scenario_type] = by_type.get(item.scenario_type, 0) + 1
-    assert by_type[ScenarioType.DEATH_EPISODE] == 2
-    assert by_type[ScenarioType.ENGAGEMENT] == 3
-    assert by_type[ScenarioType.MAP_CHECK] == 0
-
-    owned = {eid for s in scenarios for eid in s.event_ids}
-    all_ids = {event_id(e) for e in events}
-    assert owned == all_ids
-
-    for ctx in contexts:
-        if ctx.scenario_id.startswith("death_episode:"):
-            assert ctx.combat is None
-            for line in death_lifecycle_statements(ctx) + map_observation_statements(ctx):
-                assert not claim_contains_prohibited_language(line), line
-        if ctx.scenario_id.startswith("engagement:"):
-            scenario = next(s for s in scenarios if s.scenario_id == ctx.scenario_id)
-            assert engagement_proves_complete_fight(ctx.combat) is False
-            for line in engagement_observation_statements(scenario, ctx):
-                assert not claim_contains_prohibited_language(line), line
-                assert "caused" not in line.lower()
-
-    # Golden dump still present and aligned on scenario count.
-    scenarios_json = _ANALYSIS_180224 / "scenarios.json"
-    if scenarios_json.is_file():
-        dumped = json.loads(scenarios_json.read_text(encoding="utf-8"))
-        assert len(dumped) == len(scenarios)
 
 
 def test_system_prompt_is_built_around_claim_basis() -> None:

@@ -9,12 +9,15 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 from vmv_site.app import create_app
 from vmv_site.catalog import resolve_media
-from vmv_site.jobs import JobRunner, analyze_command
+from vmv_site.coach_layers import llm_label
+from vmv_site.jobs import JobRunner, analyze_command, resolve_production_llm
 from vmv_site.models import JobRecord
 from vmv_site.settings import PlatformSettings
 from vmv_site.store import PlatformStore, utc_now
 
 from splatoon3_ai_coach.cli.app import app as cli_app
+from splatoon3_ai_coach.coach.llm_client import CursorProvider
+from splatoon3_ai_coach.config.paths import default_config_path
 
 MANIFEST = {
     "schema_version": 1,
@@ -598,6 +601,27 @@ def test_coach_layers_omit_server_paths(tmp_path: Path) -> None:
     assert body["system_prompt"]
     assert body["prototype_assessments"][0]["assessment"]["assessment"] == "official skip"
     assert "coach_inputs_meta" not in response.text
+
+
+def test_experiment_uses_production_cursor_model(tmp_path: Path, monkeypatch) -> None:
+    """The experiment calls GPT-5.6 Luna even when local coaching is Ollama."""
+    monkeypatch.setenv("S3_COACH_LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("S3_COACH_CURSOR_API_KEY", "cursor-test-key")
+    settings = PlatformSettings(
+        analysis_root=tmp_path / "analysis",
+        platform_root=tmp_path / "platform",
+        movies_dir=tmp_path / "movies",
+        config_path=default_config_path(),
+        static_dir=tmp_path / "dist",
+    )
+    assert llm_label(settings) == {"provider": "cursor", "model": "gpt-5.6-luna"}
+    provider, model, complete = resolve_production_llm(settings)
+    assert provider == "cursor"
+    assert model == "gpt-5.6-luna"
+    bound = getattr(complete, "__self__", None)
+    assert isinstance(bound, CursorProvider)
+    assert bound.model == "gpt-5.6-luna"
+    assert bound.api_key == "cursor-test-key"
 
 
 def test_experiment_keeps_history_and_exact_prompt(tmp_path: Path) -> None:

@@ -153,6 +153,7 @@ def test_run_analysis_does_not_require_extraction(
     assert (output_dir / "scenarios.json").exists()
     assert (output_dir / "scenarios.txt").exists()
     assert (output_dir / "scenario_contexts.json").exists()
+    assert (output_dir / "game_flow.json").exists()
     assert manifest.extraction_manifest_path is None
     assert manifest.frame_results
     assert all(frame.source == "cadence" for frame in manifest.frame_results)

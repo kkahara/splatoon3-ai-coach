@@ -111,9 +111,6 @@ def test_round_trip_serves_identically(tmp_path: Path) -> None:
         assert record.state == "verified"
         local = Path(submission.analysis_dir)
         restored = tmp_path / "restored"
-        from report_test_helpers import attempt_prefix_for
-
-        prefix = attempt_prefix_for(fake, submission.id, record.run_id)
         for rest in run_keys(fake, submission.id)[record.run_id]:
             relative = rest.split("/", 1)[1] if rest.startswith("attempt-") else rest
             target = restored / relative

@@ -266,7 +266,8 @@ def test_legacy_stored_moment_without_evidence_localizes_match_facts_to_french(
                 context=[
                     "Special was not ready just before the death.",
                     "Map-check evidence was unavailable for this video.",
-                    "7.5 seconds before the death, 4 teammates and 2 opponents were alive.",
+                    "7.5 seconds before the death, 4 teammates and 2 opponents "
+                    "were alive.",
                 ],
             )
         ]

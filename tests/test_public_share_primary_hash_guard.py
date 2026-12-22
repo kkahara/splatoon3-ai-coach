@@ -125,7 +125,9 @@ def _register_and_verify(client: TestClient) -> None:
         ).status_code
         == 200
     )
-    token = _mail_link(client.app.state.settings.root, "verify").rstrip("/").split("/")[-1]
+    token = (
+        _mail_link(client.app.state.settings.root, "verify").rstrip("/").split("/")[-1]
+    )
     assert client.post("/api/auth/verify", json={"token": token}).status_code == 200
 
 
@@ -192,7 +194,8 @@ def test_unmigrated_orphan_http_is_read_only(
     assert guest.get(f"/api/submissions/{orphan}").status_code == 200
     _assert_writes_denied(guest, orphan)
     assert guest.get("/api/submissions/missing").status_code == 404
-    assert guest.post("/api/submissions/missing/feedback", json={"body": "x"}).status_code == 404
+    missing = guest.post("/api/submissions/missing/feedback", json={"body": "x"})
+    assert missing.status_code == 404
 
     assert guest.get(f"/api/submissions/{primary}").status_code == 200
     assert (

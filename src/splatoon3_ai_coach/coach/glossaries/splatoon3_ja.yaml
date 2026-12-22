@@ -1,0 +1,89 @@
+# Japanese Splatoon 3 coaching glossary (presentation-time translation only).
+glossary_version: ja-glossary-5
+
+# Stable game terminology — prefer these when they read naturally.
+stable:
+  death: デス
+  splat: キル
+  kill: キル
+  respawn: リスポーン
+  aim: エイム
+  duel: 対面
+  one_v_one: 対面
+  numbers_advantage: 人数有利
+  numbers_disadvantage: 人数不利
+  rainmaker: ガチホコ
+  clam_blitz: ガチアサリ
+  tower_control: ガチヤグラ
+  special: スペシャル
+  map: マップ
+  ally: 味方
+  teammate: 味方
+  opponent: 相手
+  enemy: 相手
+  zone: エリア
+  mid: 中央
+  center: 中央
+  retreat: 引く
+  disengage: 下がる
+  opponent_control: 相手の確保
+  ally_control: 味方の確保
+  area_control: エリアの確保
+  recovery: 復帰
+  your_player: あなた
+  your_team: 味方
+  roster: 人数状況
+  objective: ルール
+  evidence: 記録
+
+# Contextual player expressions — use only when English meaning supports them.
+# Do not force these into every sentence. Never invent a claim to justify slang.
+contextual:
+  take_one:
+    ja: 1枚取る
+    when: English describes eliminating one opponent / getting one splat that matters.
+  eliminate:
+    ja: 抜く
+    when: English describes taking out an opponent in a fight or trade context.
+  cover_ally:
+    ja: 味方のカバー
+    when: English describes supporting or covering a teammate.
+  kill_speed:
+    ja: キル速
+    when: English discusses time-to-kill / how quickly a weapon eliminates.
+  two_shot_confirm:
+    ja: 2確
+    when: English discusses a two-shot confirmation / confirmed two-hit kill.
+  seriously:
+    ja: ガチで
+    when: English uses emphatic "really" / "seriously" in player voice; do not overuse.
+  one_chance:
+    ja: ワンチャンある
+    when: English hedges a real but uncertain opportunity ("there's a chance").
+
+rules:
+  - Prefer stable terms for HUD and mode vocabulary.
+  - Use contextual expressions sparingly and only when source meaning matches.
+  - Do not imitate a specific YouTuber or streamer voice.
+  - Never introduce kills, engagements, tactics, or mechanics absent from English.
+  - Translate "opponent control" as 相手の確保 (avoid 相手側の支配 or コントロール).
+  - Translate "your player" as あなた (never あなたのプレイヤー), and "your team" as 味方 or チーム (avoid repeating あなたのチーム).
+  - Translate "roster" (alive counts) as 人数状況, not 編成.
+  - Translate "objective" as ルール or the specific mode goal (avoid オブジェクト).
+  - Translate "evidence" as 記録 (avoid 証拠).
+  - Keep ally-vs-opponent roster counts in exact X対Y order (e.g. 0v2 → 0対2, never 2対0).
+  - Translate local-player elimination ("you were splatted", "you died", "you were killed") as デスし or デスした. Never キルされ. Opponent elimination remains キル.
+  - Translate a recovery interval as 復帰までの時間, not 復帰までの一連の時間.
+  - Translate allied area or zone control as エリアの確保, 味方によるエリアの確保, or エリアが取れていました. Never 味方の確保が確認されています.
+  - Avoid stiff passive detector wording such as 確認されています when a player would state what happened.
+  - Use 貢献しています only when English establishes meaningful contribution. Do not upgrade presence, activity, or return to play into contribution.
+  - Do not intensify English. Unfavorable or disadvantage stays 不利. Do not upgrade it to 危険 unless English says danger.
+  - Prefer 相手にエリアを確保されていました over 相手の確保が記録されています.
+  - Avoid mechanical observation language such as 直接記録されています when a player-facing description is enough.
+  - Do not use 最後の交換 as default terminology. Prefer 対面 or 最後の対面, or a more specific natural expression supported by English.
+  - Prefer 不利になる over 悪化 when English only says the situation became worse or more unfavorable.
+  - If English discloses an evidence limitation, translate it naturally. Do not imply that the match had no winner.
+  - Preserve tactical survival advice that connects survival with pressure and decision-making. Do not flatten it into indiscriminate survival advice.
+  - Translate wipe or wipeout for a 0-alive roster state as 全滅. Keep the sentence simple.
+  - Prefer remaining-clock wording such as 残り3:49 when English uses remaining-time language.
+  - Do not add 試合が時計の0秒まで続いていますが or similar filler when English only restates regulation end.

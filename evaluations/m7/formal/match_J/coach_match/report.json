@@ -1,0 +1,47 @@
+{
+  "report_schema_version": "m4d-1",
+  "match_summary": "The observed match began at even numbers with the zone neutral. By about 4:47 remaining, your team had both a numbers advantage and zone control, and that control continued through much of the available sequence. You were eliminated at about 4:44 while the team still held an advantage, then returned to play after the respawn cycle. A second elimination occurred at about 4:24 during another team advantage, followed by further favorable numbers states and additional splats. At about 3:58, you were eliminated again while the team still had an advantage; afterward, the available records show the team moving through 3v2 and then 2v4 states while zone control was still recorded as ally control. The footage ends with ally control still held, but the match result, final score, and complete ending are unavailable.",
+  "key_moments": [
+    {
+      "text": "The first clear change in match state was the shift from neutral, even numbers to ally control with a numbers advantage at about 4:47 remaining. This established a favorable stretch that continued through the observed sequence.",
+      "role": "interpretation",
+      "evidence_aliases": ["E31", "E63"]
+    },
+    {
+      "text": "At about 4:44 remaining, you were eliminated while your team still had a numbers advantage and ally control. The records then show a temporary 3v3 state followed by 3v4 before you returned, making this a meaningful interruption to your availability during a favorable situation.",
+      "role": "interpretation",
+      "evidence_aliases": ["E69", "E71", "E73", "E75", "E83"]
+    },
+    {
+      "text": "At about 3:58 remaining, you were eliminated while the team again held a numbers advantage and ally control. The subsequent records show 3v2, then 3v3, and finally 2v4, while ally control remained recorded before the final zone-control observation became unavailable.",
+      "role": "interpretation",
+      "evidence_aliases": ["E159", "E162", "E166", "E170", "E181", "E185", "E188"]
+    }
+  ],
+  "strengths": [
+    {
+      "text": "You consistently returned to active play after each recorded elimination: once around 4:37 remaining, again around 4:17, and again around 3:51. That recovery kept you available for the next observed engagements rather than remaining out for the rest of the sequence.",
+      "role": "observation",
+      "evidence_aliases": ["E83", "E125", "E174"]
+    },
+    {
+      "text": "Large portions of your observed alive time coincided with ally zone control, including the opening controlled stretch and the later controlled stretch through about 3:47 remaining. The available records therefore show sustained participation while the team maintained its objective state.",
+      "role": "interpretation",
+      "evidence_aliases": ["E34", "E63", "E132", "E185"]
+    }
+  ],
+  "improvement_opportunity": {
+    "text": "Prioritize survival more deliberately when your team already has a numbers advantage and ally control. Your three recorded eliminations all occurred during a team advantage, so the clearest actionable pattern is to avoid turning a favorable state into a risky personal re-entry or marginal engagement. The records do not establish why each elimination happened, but they do show that your deaths occurred while the team was already ahead in numbers.",
+    "role": "interpretation",
+    "evidence_aliases": ["E69", "E112", "E159", "E63", "E132"]
+  },
+  "supporting_evidence": ["E31", "E63", "E69", "E71", "E73", "E75", "E83", "E112", "E119", "E125", "E132", "E159", "E162", "E166", "E170", "E174", "E181", "E185", "E188"],
+  "next_match_advice": [
+    "When the HUD shows your team has the numbers advantage and ally control, make survival the priority: disengage from low-value fights and wait for a safer opening instead of forcing another engagement.",
+    "If low ink is present during that favorable state, refill before re-engaging. Preserving your life and ink gives the advantage more time to remain useful."
+  ],
+  "knowledge_ids": [],
+  "knowledge_grounding": "none",
+  "limitations": ["match_result_unavailable", "phases_unavailable", "knowledge_pack_empty", "coaching_allowed_unset", "progress_not_supplied", "track_not_authorized", "domain_end_unobserved"],
+  "lens": "holistic"
+}

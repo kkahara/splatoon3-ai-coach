@@ -51,6 +51,7 @@ AssessmentStatus = Literal[
 # Sent with recommendation / sent, none supported / sent but blocked by the
 # claim validator / never sent to the LLM. Staleness is result-level.
 CoachingState = Literal["recommendation", "no_recommendation", "blocked", "not_reviewed"]
+CoachingPipeline = Literal["unit_v1", "match_v2"]
 
 
 class Submission(BaseModel):
@@ -74,6 +75,8 @@ class Submission(BaseModel):
     processing_started_at: str | None = None
     error: str | None = None
     outcome: CoachingOutcome | None = None
+    # Pinned for one execution from deployment settings; cleared on requeue.
+    coaching_pipeline: CoachingPipeline | None = None
     notices_sent: list[str] = Field(default_factory=list)
     # kind -> claimed-at stamp. A claim is not delivery; a stale claim can retry.
     notice_claims: dict[str, str] = Field(default_factory=dict)
@@ -219,6 +222,39 @@ class PublicSubmissionResult(BaseModel):
     stale_reason: str | None = None
 
 
+class PublicMatchReportItem(BaseModel):
+    """Player-facing match report item. Evidence aliases are never included."""
+
+    text: str
+    role: Literal["observation", "interpretation"]
+    # Presentation media for key_moments only (recording seconds, never game clock).
+    frame: bool = False
+    clip: bool = False
+    video_time: float | None = None
+
+
+class PublicMatchReport(BaseModel):
+    """Player-facing match_v2 report.
+
+    Built from the internal English ``MatchCoachingReport`` after alias-in-prose
+    withholding, limitation-code mapping, and optional presentation-time body
+    localization. Structured evidence aliases and supporting_evidence stay off
+    this model. The durable envelope remains English.
+    """
+
+    report_schema_version: Literal["m4d-1"] = "m4d-1"
+    match_summary: str
+    key_moments: list[PublicMatchReportItem] = Field(default_factory=list)
+    strengths: list[PublicMatchReportItem] = Field(default_factory=list)
+    improvement_opportunity: PublicMatchReportItem | None = None
+    next_match_advice: list[str] = Field(default_factory=list)
+    limitations: list[str] = Field(default_factory=list)
+    lens: Literal["holistic"] = "holistic"
+    # True when narrative prose fell back to English under a non-English locale.
+    # Presentation only; the durable English MatchCoachingReport is unchanged.
+    prose_shows_english_original: bool = False
+
+
 class PublicSubmissionResponse(BaseModel):
     """Status projection. Paths, keys, tokens, and worker fields are absent."""
 
@@ -232,9 +268,14 @@ class PublicSubmissionResponse(BaseModel):
     # Closed key for a localized failure message; ``error`` stays the English text.
     error_key: Literal["game_language_undetermined"] | None = None
     outcome: CoachingOutcome | None = None
+    # Pinned coaching path for this submission. Legacy null pins expose as unit_v1.
+    coaching_pipeline: CoachingPipeline = "unit_v1"
     match_seconds: int | None = None
     locale: DisplayLocale = "en"
+    # unit_v1 moments only. Always null for match_v2.
     result: PublicSubmissionResult | None = None
+    # match_v2 player projection only. Always null for unit_v1.
+    match_report: PublicMatchReport | None = None
     payment_state: (
         Literal["not_required", "unpaid", "checkout_created", "paid"] | None
     ) = None
@@ -260,6 +301,8 @@ class HistoryItem(BaseModel):
     display_status: DisplayStatus
     display_name: str | None = None
     outcome: CoachingOutcome | None = None
+    # Pinned coaching path. Legacy null pins expose as unit_v1.
+    coaching_pipeline: CoachingPipeline = "unit_v1"
     battle_mode_id: str | None = None
     stage_id: str | None = None
     # Moments the completed review lists; None until complete.

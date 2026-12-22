@@ -269,6 +269,166 @@ def test_failed_at_stage_records_run_stage_and_stageless_event(
         assert event == (None,)
 
 
+def test_coach_match_stage_and_failure_are_accepted(telemetry: TelemetryStore) -> None:
+    submission_id = uuid.uuid4().hex
+    telemetry.open_initial_run(submission_id, user_id=None)
+    telemetry.upload_confirmed(submission_id)
+    telemetry.validation_started(submission_id)
+    telemetry.queued(
+        submission_id,
+        video_seconds=300,
+        size_bytes=100,
+        width=1920,
+        height=1080,
+    )
+    telemetry.started(submission_id)
+    assert telemetry.stage_started(submission_id, Stage.COACH_MATCH)
+    assert telemetry.stage_finished(
+        submission_id, Stage.COACH_MATCH, exit_code=1, seconds=1.5
+    )
+    assert telemetry.failed(
+        submission_id,
+        stage=Stage.COACH_MATCH,
+        error_code=ErrorCode.COACHING_FAILED,
+        diagnostic=Diagnostic.NONZERO_EXIT,
+    )
+
+    with psycopg.connect(telemetry.database_url) as conn:
+        run = conn.execute(
+            "SELECT status, failed_stage FROM job_runs WHERE submission_id = %s",
+            (submission_id,),
+        ).fetchone()
+        events = conn.execute(
+            """
+            SELECT e.kind, e.stage FROM job_events e
+            JOIN job_runs r USING (run_id)
+            WHERE r.submission_id = %s
+              AND e.kind IN ('stage_started', 'stage_finished')
+            ORDER BY e.id
+            """,
+            (submission_id,),
+        ).fetchall()
+    assert run == (RunStatus.FAILED, Stage.COACH_MATCH)
+    assert events == [
+        ("stage_started", Stage.COACH_MATCH),
+        ("stage_finished", Stage.COACH_MATCH),
+    ]
+
+
+def test_previous_unit_v1_stages_remain_valid_after_coach_match_migration(
+    telemetry: TelemetryStore,
+) -> None:
+    """A rolled-back unit_v1 app must keep writing the original stage names."""
+    submission_id = uuid.uuid4().hex
+    telemetry.open_initial_run(submission_id, user_id=None)
+    telemetry.upload_confirmed(submission_id)
+    telemetry.validation_started(submission_id)
+    telemetry.queued(
+        submission_id,
+        video_seconds=300,
+        size_bytes=100,
+        width=1920,
+        height=1080,
+    )
+    telemetry.started(submission_id)
+    for stage in (
+        Stage.ANALYZE,
+        Stage.COACH_INPUTS,
+        Stage.COACH_PROTOTYPE,
+        Stage.FRAMES,
+    ):
+        assert telemetry.stage_started(submission_id, stage)
+        assert telemetry.stage_finished(submission_id, stage, exit_code=0, seconds=0.1)
+    assert telemetry.failed(
+        submission_id,
+        stage=Stage.COACH_PROTOTYPE,
+        error_code=ErrorCode.COACHING_FAILED,
+        diagnostic=Diagnostic.NONZERO_EXIT,
+    )
+    with psycopg.connect(telemetry.database_url) as conn:
+        failed_stage = conn.execute(
+            "SELECT failed_stage FROM job_runs WHERE submission_id = %s",
+            (submission_id,),
+        ).fetchone()[0]
+        checks = conn.execute(
+            """
+            SELECT conname, pg_get_constraintdef(oid)
+            FROM pg_constraint
+            WHERE conname IN (
+                'job_runs_failed_stage_check',
+                'job_events_stage_check'
+            )
+            ORDER BY conname
+            """
+        ).fetchall()
+    assert failed_stage == Stage.COACH_PROTOTYPE
+    definitions = {name: definition for name, definition in checks}
+    for stage in (
+        "analyze",
+        "coach_inputs",
+        "coach_prototype",
+        "coach_match",
+        "frames",
+    ):
+        assert stage in definitions["job_runs_failed_stage_check"]
+        assert stage in definitions["job_events_stage_check"]
+
+
+def test_ensure_schema_widens_legacy_stage_checks(telemetry: TelemetryStore) -> None:
+    """Existing installs keep working while the allowlist gains coach_match."""
+    with psycopg.connect(telemetry.database_url) as conn:
+        conn.execute(
+            "ALTER TABLE job_runs DROP CONSTRAINT IF EXISTS job_runs_failed_stage_check"
+        )
+        conn.execute(
+            """
+            ALTER TABLE job_runs ADD CONSTRAINT job_runs_failed_stage_check
+                CHECK (
+                    failed_stage IS NULL OR failed_stage IN (
+                        'analyze', 'coach_inputs', 'coach_prototype', 'frames'
+                    )
+                )
+            """
+        )
+        conn.execute(
+            "ALTER TABLE job_events DROP CONSTRAINT IF EXISTS job_events_stage_check"
+        )
+        conn.execute(
+            """
+            ALTER TABLE job_events ADD CONSTRAINT job_events_stage_check
+                CHECK (
+                    stage IS NULL OR stage IN (
+                        'analyze', 'coach_inputs', 'coach_prototype', 'frames'
+                    )
+                )
+            """
+        )
+        conn.commit()
+
+    telemetry.ensure_schema()
+
+    submission_id = uuid.uuid4().hex
+    telemetry.open_initial_run(submission_id, user_id=None)
+    telemetry.upload_confirmed(submission_id)
+    telemetry.validation_started(submission_id)
+    telemetry.queued(
+        submission_id,
+        video_seconds=300,
+        size_bytes=100,
+        width=1920,
+        height=1080,
+    )
+    telemetry.started(submission_id)
+    assert telemetry.stage_started(submission_id, Stage.ANALYZE)
+    assert telemetry.stage_started(submission_id, Stage.COACH_MATCH)
+    assert telemetry.failed(
+        submission_id,
+        stage=Stage.COACH_MATCH,
+        error_code=ErrorCode.COACHING_FAILED,
+        diagnostic=Diagnostic.NONZERO_EXIT,
+    )
+
+
 def test_completed_records_the_coaching_outcome(telemetry: TelemetryStore) -> None:
     submission_id = uuid.uuid4().hex
     telemetry.open_initial_run(submission_id, user_id=None)

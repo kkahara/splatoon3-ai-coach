@@ -61,6 +61,8 @@ test("a completed analysis with no moments is complete, with the outcome in the 
     { outcome: "no_deaths", moment_count: 0 },
     { outcome: "no_moments", moment_count: 0 },
     { moment_count: 0 },
+    { coaching_pipeline: null, moment_count: 0 },
+    { coaching_pipeline: "unit_v1", moment_count: 0 },
   ]) {
     const en = card(update);
     assert.equal(en.status, "Complete");
@@ -69,6 +71,29 @@ test("a completed analysis with no moments is complete, with the outcome in the 
     assert.equal(ja.status, "完了");
     assert.ok(ja.meta.startsWith("コーチング場面なし · "), ja.meta);
   }
+});
+
+test("match_v2 history uses match-report copy, not a zero moment count", () => {
+  const en = card({
+    coaching_pipeline: "match_v2",
+    moment_count: 0,
+    outcome: "coached",
+  });
+  assert.equal(en.status, "Complete");
+  assert.ok(en.meta.startsWith("Match coaching report · "), en.meta);
+  assert.equal(en.meta.includes("No coaching moments"), false);
+  const ja = card(
+    { coaching_pipeline: "match_v2", moment_count: 0, outcome: "coached" },
+    "ja",
+  );
+  assert.ok(ja.meta.startsWith("試合コーチングレポート · "), ja.meta);
+});
+
+test("legacy null pipeline keeps unit_v1 moment-count copy", () => {
+  const en = card({ coaching_pipeline: null, moment_count: 2 });
+  assert.equal(en.meta, `2 detected moments · ${formatWhen(STAMP, "en")}`);
+  const none = card({ coaching_pipeline: undefined, moment_count: 0 });
+  assert.ok(none.meta.startsWith("No coaching moments · "), none.meta);
 });
 
 test("a legacy analysis without match facts falls back to a generic title", () => {

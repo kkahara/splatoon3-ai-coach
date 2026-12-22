@@ -714,7 +714,7 @@ def _faithful(english: str, japanese: str) -> bool:
     introduced = translation_introduced_hits(english, japanese)
     if introduced:
         logger.warning(
-            "translation adds unsupported claims {}; showing English",
+            "translation adds unsupported claims {}",
             [hit["match"] for hit in introduced],
         )
     return not introduced

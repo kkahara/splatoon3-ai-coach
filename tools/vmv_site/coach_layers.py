@@ -21,10 +21,8 @@ from splatoon3_ai_coach.coach.artifacts import (
     unit_assessments,
     unit_file_names,
 )
-from splatoon3_ai_coach.coach.llm_client import normalize_coach_provider
 from splatoon3_ai_coach.coach.prompts import load_system_prompt
 from splatoon3_ai_coach.config import load_config
-from splatoon3_ai_coach.config.settings import CoachSettings
 from splatoon3_ai_coach.exceptions import ConfigError
 from vmv_site.catalog import run_dir
 from vmv_site.settings import PlatformSettings
@@ -82,20 +80,23 @@ def prototype_assessments(folder: Path, safe_id: str) -> list[dict[str, Any]]:
     ]
 
 
+def experiment_model(settings: PlatformSettings) -> tuple[str, str]:
+    """Production Cursor model the LLM experiment calls.
+
+    Official coaching still follows the configured provider. The experiment
+    uses ``coach.cursor_model`` (GPT-5.6 Luna in the default config), the same
+    model production coaching calls.
+    """
+    config = load_config(settings.config_path)
+    return "cursor", config.coach.cursor_model
+
+
 def llm_label(settings: PlatformSettings) -> dict[str, str | None]:
-    """Provider and model from config and environment. No secrets."""
+    """Provider and model the LLM experiment will call. No secrets."""
     try:
-        config = load_config(settings.config_path)
+        provider, model = experiment_model(settings)
     except (ConfigError, OSError):
         return {"provider": None, "model": None}
-    try:
-        provider = normalize_coach_provider(CoachSettings().llm_provider or config.coach.provider)
-    except ValueError:
-        return {"provider": None, "model": None}
-    model = {
-        "nvidia": config.coach.nvidia_model,
-        "cursor": config.coach.cursor_model,
-    }.get(provider, config.coach.model)
     return {"provider": provider, "model": model}
 
 

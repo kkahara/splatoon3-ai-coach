@@ -14,7 +14,7 @@ _ANALYSIS_KEYS = ("primary_context", "scenario_id", "factors", "event_ids")
 
 _RULES = (
     "1. The input is already-finalized English coaching.",
-    "2. Translate into natural Japanese.",
+    "2. Translate into natural Japanese following the attached language guide.",
     "3. Preserve meaning and evidence strength.",
     "4. Do not add facts.",
     "5. Do not remove important facts.",
@@ -23,7 +23,7 @@ _RULES = (
     "8. Preserve positive/neutral/negative tone.",
     "9. Do not turn factual observations into praise or criticism.",
     "10. Keep the output concise.",
-    "11. Use natural Japanese Splatoon terminology.",
+    "11. Use the attached glossary:",
     "12. Return only the Japanese coaching text",
 )
 
@@ -44,11 +44,22 @@ def test_prompt_file_contains_all_twelve_rules() -> None:
     prompt = load_translation_prompt("ja")
     for rule in _RULES:
         assert rule in prompt
+    assert "デスし" in prompt
+    assert "Never 「キルされ」" in prompt
+    assert "復帰までの時間" in prompt
+    assert "エリアの確保" in prompt
+    assert "貢献しています" in prompt
+    assert "確認されています" in prompt
+    assert "最後の交換" in prompt
+    assert "Do not intensify the English meaning" in prompt
+    assert "相手にエリアを確保されていました" in prompt
+    assert "不利になる" in prompt
+    assert "判断できません" in prompt
 
 
 def test_unsupported_locale_has_no_prompt() -> None:
     with pytest.raises(ValueError):
-        load_translation_prompt("fr")
+        load_translation_prompt("de")
 
 
 def test_user_content_is_exactly_the_english_paragraph() -> None:

@@ -1,0 +1,47 @@
+{
+  "report_schema_version": "m4d-1",
+  "match_summary": "The available record begins with an even 4v4 state and your player alive. The first major swing in the observed sequence is an early numbers advantage around 4:47 remaining, followed shortly by a disadvantage and then a 2v2 state. You died with 4:30 remaining and returned to active play after the respawn sequence. Later engagements again occurred while your side was down players; a second death was recorded with 3:46 remaining, followed by a 0v2 state before you returned. The remaining record shows repeated engagements and changing roster counts, but it does not include objective progress or the match result.",
+  "key_moments": [
+    {
+      "text": "An early advantage was visible around 4:47 remaining, but the roster then moved through disadvantage and 2v2 states by roughly 4:46–4:45 remaining. This marks a meaningful change in the match's player-count context.",
+      "role": "interpretation",
+      "evidence_aliases": ["E46", "E50", "E52"]
+    },
+    {
+      "text": "With 4:30 remaining, you died while the recorded situation was even; the roster was then shown as 3v4, and your recovery sequence returned you to active play.",
+      "role": "interpretation",
+      "evidence_aliases": ["E97", "E103", "E101"]
+    },
+    {
+      "text": "With 3:46 remaining, you died while the recorded situation was already disadvantaged. The roster then reached 0v2 before recovering to 2v2, making this the clearest documented survival-pressure point of the match.",
+      "role": "interpretation",
+      "evidence_aliases": ["E226", "E231", "E233"]
+    }
+  ],
+  "strengths": [
+    {
+      "text": "You returned to active play after both recorded deaths rather than remaining out for the rest of the observed sequence.",
+      "role": "observation",
+      "evidence_aliases": ["E101", "E229"]
+    },
+    {
+      "text": "Your record contains several later splat engagements, including activity around 3:00, 2:35, and 2:20 remaining, so you continued taking part in fights after the earlier setbacks.",
+      "role": "observation",
+      "evidence_aliases": ["E322", "E389", "E410"]
+    }
+  ],
+  "improvement_opportunity": {
+    "text": "Prioritize survival and lower-risk re-engagements when your side is down players. The match contains a death followed by a 3v4 state, and a later death during an already disadvantaged sequence that reached 0v2. The records do not establish that either death caused the team-count changes, but they do show that preserving your life in these situations would have been the most actionable way to avoid adding pressure while down numbers.",
+    "role": "interpretation",
+    "evidence_aliases": ["E97", "E103", "E226", "E231"]
+  },
+  "supporting_evidence": ["E31", "E46", "E50", "E52", "E97", "E101", "E103", "E226", "E229", "E231", "E233", "E322", "E389", "E410"],
+  "next_match_advice": [
+    "When the roster shows your side down players, stop forcing the next fight: create distance, refill resources if needed, and wait for the situation to become less unfavorable before re-engaging.",
+    "After respawning, make your first approach a low-risk return to the fight rather than immediately taking an isolated duel."
+  ],
+  "knowledge_ids": [],
+  "knowledge_grounding": "none",
+  "limitations": ["match_result_unavailable", "phases_unavailable", "progress_not_supplied", "track_not_authorized", "map_ink_not_in_context", "domain_end_unobserved"],
+  "lens": "holistic"
+}

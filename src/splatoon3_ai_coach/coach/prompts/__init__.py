@@ -27,8 +27,27 @@ _TRANSLATION_PROMPTS = {
 }
 
 
+def load_match_system_prompt() -> str:
+    """Return the whole-match system prompt named by ``PROMPT_VERSION``."""
+    return _read("coach_match_system.txt")
+
+
+def load_match_timeline_system_prompt() -> str:
+    """Return the whole-match system prompt for ``timeline_v1`` payloads."""
+    return _read("coach_match_timeline_system.txt")
+
+
 def load_translation_prompt(locale: str) -> str:
-    """Return the localization system prompt for a supported display locale."""
+    """Return the localization system prompt for a supported display locale.
+
+    Japanese uses the composed prompt (base + language guide excerpt + glossary).
+    """
+    if locale == "ja":
+        from splatoon3_ai_coach.coach.localization_ja import (
+            load_ja_translation_system_prompt,
+        )
+
+        return load_ja_translation_system_prompt()
     name = _TRANSLATION_PROMPTS.get(locale)
     if name is None:
         raise ValueError(f"No translation prompt for locale {locale!r}")

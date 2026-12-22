@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 import secrets
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit, urlunsplit
 
@@ -150,7 +150,7 @@ def test_runtime_role_cannot_escalate_after_migrator_schema(
     assert not app_flags.rolcreaterole and not app_flags.rolcreatedb
 
     # Runtime CRUD: accounts + payments + capacity.
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     accounts = AccountStore(ctx["runtime_url"])
     token = accounts.register(
         name="Role Sep",
