@@ -316,6 +316,9 @@ def create_app(
         verifier = build_verifier(settings)
     if settings.review_codes_enabled and payments is not None and accounts is not None:
         recording_store = RecordingStore(payments, storage.url_seconds)
+        # Bootstrap migrates on a separate PaymentStore. The live store must
+        # observe submission_gates.source before any review-code gate is opened.
+        payments.refresh_source_schema(required=True)
         service.recordings = RecordingService(service, recording_store)
         _prepare_canary(service.recordings)
     service.report_store = report_store

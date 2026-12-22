@@ -849,6 +849,7 @@ def _coach_match_run(
             (folder / "context.json").write_text(
                 json.dumps(_valid_match_context()), encoding="utf-8"
             )
+            (analysis / "game_flow.json").write_text("{}", encoding="utf-8")
         return code
 
     return run

@@ -475,7 +475,8 @@ def test_interrupted_redemption_is_recovered_by_reconcile(review, monkeypatch) -
     svc = review.app.state.service
     database = svc.recordings.database
 
-    def crash() -> None:
+    def crash(*, max_open: int | None = None) -> None:
+        del max_open
         raise RuntimeError("process stopped after the redemption committed")
 
     monkeypatch.setattr(database, "reconcile", crash)

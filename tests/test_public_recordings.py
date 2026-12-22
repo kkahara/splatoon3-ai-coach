@@ -277,7 +277,8 @@ def test_history_status_follows_payment_recording_and_operator_flags(site) -> No
     assert item["display_status"] == "needs_attention"
     assert set(item) == {
         "id", "created_at", "expires_at", "status", "step", "display_status",
-        "display_name", "outcome", "battle_mode_id", "stage_id", "moment_count",
+        "display_name", "outcome", "coaching_pipeline", "battle_mode_id",
+        "stage_id", "moment_count",
     }
     listed = site.get("/api/me/submissions").text
     for private in (
