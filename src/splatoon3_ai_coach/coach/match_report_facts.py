@@ -2,7 +2,8 @@
 
 A HUD clock on a cited alias is not enough. If a statement places a death at
 that clock, the cited records must include a local-player death observation
-that carries the same clock.
+whose clock is the same or within the death timestamp tolerance. Roster,
+wipeout, and other non-death evidence never establish a death.
 """
 
 from __future__ import annotations
@@ -10,11 +11,12 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from loguru import logger
+
 from splatoon3_ai_coach.coach.match_context import EvidenceRef, MatchCoachingContext
 from splatoon3_ai_coach.coach.match_report_time import (
     PlayerTimeValidationError,
     TimeExpression,
-    _clock_supports,
     _sentences,
     _time_sites,
     extract_time_expressions,
@@ -53,8 +55,26 @@ _ANAPHORIC_DEATH_PREFIX = re.compile(
 )
 
 
-def require_cited_death_clocks(report: Any, context: MatchCoachingContext) -> None:
+def resolve_death_timestamp_tolerance_seconds(value: int | None = None) -> int:
+    """Return the configured death-clock tolerance, loading YAML when omitted."""
+    if value is not None:
+        return value
+    from splatoon3_ai_coach.config import load_config
+    from splatoon3_ai_coach.config.paths import default_config_path
+
+    return load_config(default_config_path()).coach.death_timestamp_tolerance_seconds
+
+
+def require_cited_death_clocks(
+    report: Any,
+    context: MatchCoachingContext,
+    *,
+    death_timestamp_tolerance_seconds: int | None = None,
+) -> None:
     """Reject a death-at-clock claim that cited evidence does not support."""
+    tolerance = resolve_death_timestamp_tolerance_seconds(
+        death_timestamp_tolerance_seconds
+    )
     by_alias = {item.alias: item for item in context.evidence}
     for site, text, aliases in _time_sites(report):
         if site.startswith("next_match_advice["):
@@ -62,7 +82,9 @@ def require_cited_death_clocks(report: Any, context: MatchCoachingContext) -> No
         cited = [by_alias[alias] for alias in aliases if alias in by_alias]
         pool = list(context.evidence) if site == "match_summary" else cited
         for sentence in _sentences(text):
-            _check_sentence_deaths(site, sentence, aliases, cited, pool, context)
+            _check_sentence_deaths(
+                site, sentence, aliases, cited, pool, context, tolerance
+            )
 
 
 def _check_sentence_deaths(
@@ -72,6 +94,7 @@ def _check_sentence_deaths(
     cited: list[EvidenceRef],
     pool: list[EvidenceRef],
     context: MatchCoachingContext,
+    tolerance: int,
 ) -> None:
     expressions = extract_time_expressions(sentence)
     clocks = [item for item in expressions if item.kind == "match_time"]
@@ -81,10 +104,18 @@ def _check_sentence_deaths(
     for death in _DEATH_CLAIM.finditer(sentence):
         bound = _clocks_for_death(sentence, death, clocks, established)
         for clock in bound:
-            if any(
-                _alias_supports_death(ref, context) and _clock_supports(ref, clock)
-                for ref in pool
-            ):
+            matched = _death_claim_match(clock, pool, context, tolerance)
+            if matched is not None:
+                ref, signed_delta = matched
+                if signed_delta != 0:
+                    logger.info(
+                        "death timestamp tolerance: claim={} evidence={} "
+                        "signed_delta_seconds={} alias={}",
+                        clock.display or clock.token,
+                        None if ref.game_clock is None else ref.game_clock.display,
+                        signed_delta,
+                        ref.alias,
+                    )
                 established.append(clock)
                 continue
             raise PlayerTimeValidationError(
@@ -93,7 +124,8 @@ def _check_sentence_deaths(
                 temporal_expression=clock.token,
                 cited_aliases=aliases,
                 expected_evidence=(
-                    f"cited local-player death observation with HUD clock {clock.token}"
+                    "cited local-player death observation within "
+                    f"{tolerance}s of HUD clock {clock.token}"
                 ),
                 actual_evidence=_death_actual(cited, context),
                 reason="death_not_on_cited_evidence",
@@ -204,6 +236,92 @@ def _span_distance(a0: int, a1: int, b0: int, b1: int) -> int:
     if b1 < a0:
         return a0 - b1
     return 0
+
+
+def death_matches_claim(
+    claim_seconds: int,
+    evidence_seconds: int,
+    *,
+    tolerance_seconds: int,
+) -> bool:
+    """True when a death observation is within the death-only clock tolerance."""
+    return abs(claim_seconds - evidence_seconds) <= tolerance_seconds
+
+
+def _claim_seconds(clock: TimeExpression) -> int | None:
+    if clock.seconds is None:
+        return None
+    if float(clock.seconds).is_integer():
+        return int(clock.seconds)
+    return None
+
+
+def _death_claim_match(
+    clock: TimeExpression,
+    pool: list[EvidenceRef],
+    context: MatchCoachingContext,
+    tolerance: int,
+) -> tuple[EvidenceRef, int] | None:
+    """Return the unique death observation that supports ``clock``, if any."""
+    claim_seconds = _claim_seconds(clock)
+    if claim_seconds is None:
+        return None
+    candidates = _death_candidates(claim_seconds, pool, context, tolerance)
+    if not candidates:
+        return None
+    exact = [item for item in candidates if item[1] == 0]
+    chosen = exact or candidates
+    clusters = _death_event_clusters([item[0] for item in chosen], tolerance)
+    if not exact and len(clusters) > 1:
+        return None
+    ref, signed_delta = min(chosen, key=lambda item: abs(item[1]))
+    return ref, signed_delta
+
+
+def _death_candidates(
+    claim_seconds: int,
+    pool: list[EvidenceRef],
+    context: MatchCoachingContext,
+    tolerance: int,
+) -> list[tuple[EvidenceRef, int]]:
+    found: list[tuple[EvidenceRef, int]] = []
+    for ref in pool:
+        if not _alias_supports_death(ref, context) or ref.game_clock is None:
+            continue
+        evidence_seconds = int(ref.game_clock.seconds_remaining)
+        if death_matches_claim(
+            claim_seconds, evidence_seconds, tolerance_seconds=tolerance
+        ):
+            found.append((ref, claim_seconds - evidence_seconds))
+    return found
+
+
+def _death_event_clusters(
+    refs: list[EvidenceRef], tolerance: int
+) -> list[list[EvidenceRef]]:
+    clusters: list[list[EvidenceRef]] = []
+    for ref in refs:
+        placed = False
+        for cluster in clusters:
+            if any(_same_death_event(ref, other, tolerance) for other in cluster):
+                cluster.append(ref)
+                placed = True
+                break
+        if not placed:
+            clusters.append([ref])
+    return clusters
+
+
+def _same_death_event(left: EvidenceRef, right: EvidenceRef, tolerance: int) -> bool:
+    if left.scenario_id and left.scenario_id == right.scenario_id:
+        return True
+    if left.game_clock is None or right.game_clock is None:
+        return False
+    return death_matches_claim(
+        int(left.game_clock.seconds_remaining),
+        int(right.game_clock.seconds_remaining),
+        tolerance_seconds=tolerance,
+    )
 
 
 def _alias_supports_death(ref: EvidenceRef, context: MatchCoachingContext) -> bool:

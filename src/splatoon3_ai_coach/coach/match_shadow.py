@@ -111,6 +111,7 @@ def run_coach_match(
     model: str | None = None,
     min_usable_confidence: float | None = None,
     game_clock_max_lookup_gap_seconds: float | None = None,
+    death_timestamp_tolerance_seconds: int | None = None,
     payload_format: PayloadFormat = "original_v1",
     diagnostic_root: Path | None = None,
 ) -> MatchExecutionRecord:
@@ -187,6 +188,7 @@ def run_coach_match(
         timeline_sha256=timeline_sha256,
         diagnostic_root=diagnostic_root,
         analysis_dir=Path(analysis_dir),
+        death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
     )
 
 
@@ -256,6 +258,7 @@ def _call_once(
     timeline_sha256: str | None = None,
     diagnostic_root: Path | None = None,
     analysis_dir: Path | None = None,
+    death_timestamp_tolerance_seconds: int | None = None,
 ) -> MatchExecutionRecord:
     use_timeline = payload_format == "timeline_v1"
     active_prompt_version = (
@@ -343,6 +346,7 @@ def _call_once(
         analysis_dir=analysis_dir,
         system_prompt=system_prompt,
         user_prompt=user_prompt,
+        death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
     )
 
 
@@ -367,6 +371,7 @@ def _accept_or_keep(
     analysis_dir: Path | None = None,
     system_prompt: str | None = None,
     user_prompt: str | None = None,
+    death_timestamp_tolerance_seconds: int | None = None,
 ) -> MatchExecutionRecord:
     val_context = context
     alias_durations: dict[str, list[float]] | None = None
@@ -382,6 +387,7 @@ def _accept_or_keep(
             val_context,
             alias_durations=alias_durations,
             alias_end_clocks=alias_end_clocks,
+            death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
         )
     except MatchReportValidationError as exc:
         rejection = _log_invalid_report(exc)

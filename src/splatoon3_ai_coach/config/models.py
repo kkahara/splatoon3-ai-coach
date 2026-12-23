@@ -1190,6 +1190,14 @@ class CoachConfig(BaseModel):
         default_factory=DeathFactorThresholds
     )
     game_clock_max_lookup_gap_seconds: float = Field(default=1.0, ge=0)
+    death_timestamp_tolerance_seconds: int = Field(
+        default=3,
+        ge=0,
+        description=(
+            "Death-event HUD clocks may differ from the claimed clock by at "
+            "most this many seconds. Other player-facing times stay exact."
+        ),
+    )
     playback_clock: PlaybackClockConfig = Field(default_factory=PlaybackClockConfig)
     llm_temperature: float | None = Field(
         default=0.0,

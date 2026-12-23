@@ -70,6 +70,7 @@ def validate_match_coaching_report(
     *,
     alias_durations: dict[str, list[float]] | None = None,
     alias_end_clocks: dict[str, list[EvidenceGameClock]] | None = None,
+    death_timestamp_tolerance_seconds: int | None = None,
 ) -> MatchCoachingReport:
     """Parse one raw completion and check it against ``context``.
 
@@ -93,7 +94,11 @@ def validate_match_coaching_report(
     except PlayerTimeValidationError as exc:
         raise MatchReportValidationError(str(exc)) from exc
     try:
-        require_cited_death_clocks(report, context)
+        require_cited_death_clocks(
+            report,
+            context,
+            death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
+        )
     except PlayerTimeValidationError as exc:
         raise MatchReportValidationError(str(exc)) from exc
     return report

@@ -26,6 +26,7 @@ def test_default_config_is_valid() -> None:
     )
     assert config.review.special_template_dir is not None
     assert config.review.special_template_dir.is_absolute()
+    assert config.coach.death_timestamp_tolerance_seconds == 3
 
 
 def test_missing_config_raises() -> None:
@@ -83,4 +84,13 @@ def test_inverted_hud_region_is_rejected(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
 
     with pytest.raises((ConfigError, ValidationError)):
+        load_config(path)
+
+
+def test_negative_death_timestamp_tolerance_is_rejected(tmp_path: Path) -> None:
+    raw = yaml.safe_load(default_config_path().read_text(encoding="utf-8"))
+    raw["coach"]["death_timestamp_tolerance_seconds"] = -1
+    path = tmp_path / "bad-tolerance.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    with pytest.raises(ConfigError):
         load_config(path)

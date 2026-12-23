@@ -129,6 +129,9 @@ def coach_match(
             game_clock_max_lookup_gap_seconds=(
                 app_config.coach.game_clock_max_lookup_gap_seconds
             ),
+            death_timestamp_tolerance_seconds=(
+                app_config.coach.death_timestamp_tolerance_seconds
+            ),
             payload_format=app_config.coach.payload_format,
             diagnostic_root=diagnostic_root,
         )

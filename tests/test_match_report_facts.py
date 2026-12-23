@@ -346,6 +346,7 @@ def _validate_against(
     context: MatchCoachingContext,
     *,
     site: str = "key_moments",
+    death_timestamp_tolerance_seconds: int | None = None,
 ) -> object:
     payload = _payload(text, aliases)
     if site == "improvement_opportunity":
@@ -355,7 +356,11 @@ def _validate_against(
             "role": "interpretation",
             "evidence_aliases": aliases,
         }
-    return validate_match_coaching_report(json.dumps(payload), context)
+    return validate_match_coaching_report(
+        json.dumps(payload),
+        context,
+        death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
+    )
 
 
 def test_established_death_keeps_its_clock_when_a_later_state_clock_appears() -> None:
@@ -413,3 +418,194 @@ def test_video_time_with_hud_clock_remains_a_distinct_failure() -> None:
         ["E112"],
     )
     assert "reason=video_time_when_hud_clock_exists" in labeled
+
+
+def _death_tolerance_context() -> MatchCoachingContext:
+    return MatchCoachingContext(
+        analysis_id="death-tolerance-test",
+        battle_mode_id="splat_zones",
+        stage_id="stage-a",
+        game_flow_sha256="abc",
+        match={
+            "domain_start": None,
+            "domain_end": None,
+            "domain_end_reason": None,
+            "battle_mode_id": "splat_zones",
+            "stage_id": "stage-a",
+        },
+        evidence=[
+            _segment(
+                "E218",
+                track="player_lifecycle",
+                state="dead",
+                clock=_clock("3:19", 199, 121.5),
+                start=121.5,
+                end=124.0,
+                evidence_id="dead-319",
+            ),
+            _segment(
+                "E224",
+                track="roster",
+                state="0v3",
+                clock=_clock("3:18", 198, 122.0),
+                start=122.0,
+                end=123.0,
+                evidence_id="roster-318",
+            ),
+            _segment(
+                "E240",
+                track="player_lifecycle",
+                state="dead",
+                clock=_clock("3:14", 194, 126.5),
+                start=126.5,
+                end=129.0,
+                evidence_id="dead-314",
+            ),
+            _segment(
+                "E210",
+                track="roster",
+                state="2v3",
+                clock=_clock("3:21", 201, 119.5),
+                start=119.5,
+                end=120.5,
+                evidence_id="roster-321",
+            ),
+            _segment(
+                "E230",
+                track="roster",
+                state="0v3",
+                clock=_clock("3:16", 196, 124.0),
+                start=124.0,
+                end=125.0,
+                evidence_id="roster-316",
+            ),
+            _segment(
+                "E232",
+                track="roster",
+                state="0v3",
+                clock=_clock("3:15", 195, 125.0),
+                start=125.0,
+                end=126.0,
+                evidence_id="roster-315",
+            ),
+        ],
+    )
+
+
+def test_death_clock_within_three_seconds_is_allowed() -> None:
+    report = _validate_against(
+        "You died at 3:21 remaining.",
+        ["E218", "E210"],
+        _death_tolerance_context(),
+    )
+    assert "3:21" in report.key_moments[0].text
+    earlier = _validate_against(
+        "You died at 3:16 remaining.",
+        ["E218", "E230"],
+        _death_tolerance_context(),
+    )
+    assert "3:16" in earlier.key_moments[0].text
+
+
+def test_death_clock_four_seconds_away_is_rejected() -> None:
+    try:
+        _validate_against(
+            "You died at 3:15 remaining.",
+            ["E218", "E232"],
+            _death_tolerance_context(),
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=3:15" in message
+
+
+def test_nearby_roster_does_not_establish_a_death() -> None:
+    try:
+        _validate_against(
+            "You died at 3:18 remaining.",
+            ["E224"],
+            _death_tolerance_context(),
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=3:18" in message
+
+
+def test_cited_death_can_support_an_approximate_nearby_clock() -> None:
+    report = _validate_against(
+        "At 3:19 remaining, you died in a 2v3; by 3:18 the roster was 0v3.",
+        ["E218", "E224"],
+        _death_tolerance_context(),
+    )
+    assert "3:18" in report.key_moments[0].text
+
+
+def test_ambiguous_nearby_deaths_are_rejected() -> None:
+    try:
+        _validate_against(
+            "You died at 3:16 remaining.",
+            ["E218", "E240", "E230"],
+            _death_tolerance_context(),
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=3:16" in message
+
+
+def test_roster_clocks_still_require_an_exact_cited_hud_clock() -> None:
+    try:
+        _validate_against(
+            "The roster was 0v3 at 3:17 remaining.",
+            ["E224"],
+            _death_tolerance_context(),
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=match_time_not_on_cited_hud_clock" in message
+    assert "temporal_expression=3:17" in message
+
+
+def test_yaml_default_tolerance_allows_a_three_second_death_clock() -> None:
+    report = _validate_against(
+        "You died at 3:21 remaining.",
+        ["E218", "E210"],
+        _death_tolerance_context(),
+    )
+    assert "3:21" in report.key_moments[0].text
+
+
+def test_configured_one_second_tolerance_rejects_a_two_second_death_clock() -> None:
+    try:
+        _validate_against(
+            "You died at 3:21 remaining.",
+            ["E218", "E210"],
+            _death_tolerance_context(),
+            death_timestamp_tolerance_seconds=1,
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "within 1s of HUD clock 3:21" in message
+
+
+def test_configured_four_second_tolerance_allows_a_four_second_death_clock() -> None:
+    report = _validate_against(
+        "You died at 3:15 remaining.",
+        ["E218", "E232"],
+        _death_tolerance_context(),
+        death_timestamp_tolerance_seconds=4,
+    )
+    assert "3:15" in report.key_moments[0].text

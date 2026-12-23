@@ -513,6 +513,10 @@ coach:
     # sample. Provisional; factors are observed-but-excluded.
     count_min_diff: 10
   game_clock_max_lookup_gap_seconds: 1.0
+  # Death-at-clock claims may differ from the cited death observation by this
+  # many HUD seconds. Other player-facing times stay exact. 0 restores exact
+  # death-clock matching.
+  death_timestamp_tolerance_seconds: 3
   # Requested sampling settings. Each run records what was actually sent:
   # Ollama takes both, NVIDIA's seed is unverified, Cursor takes neither.
   llm_temperature: 0.0
