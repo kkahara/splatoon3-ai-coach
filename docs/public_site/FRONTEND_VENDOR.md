@@ -27,4 +27,23 @@ The helper refuses a dirty frontend tree, a short SHA, and archives that contain
 
 The Dockerfile stays unchanged. The image build still copies in-tree `web/public/` and does not clone the private frontend repository.
 
+## Local development
+
+Production still serves the combined UI+API image. FastAPI continues to mount `web/public/dist`.
+
+Public UI work happens in `kkahara/s3-coach-public-frontend`, not in the vendored copy:
+
+```bash
+# Mock UI, no FastAPI required
+npm run dev:mock
+
+# Integrated UI against a local API
+s3-coach public-site --port 8770
+npm run dev:integrated
+```
+
+Leave `VITE_API_BASE` empty so the Vite `/api` proxy keeps cookies same-origin. See the frontend repository README for mock accounts and fixture review URLs.
+
+`web/public/` may still be built locally to check the combined image. It is not the place for new UI features.
+
 See `web/public/VENDOR.md` for the current archive command and update rule.
