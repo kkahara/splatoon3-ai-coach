@@ -52,6 +52,8 @@ def _install_fake_sdk(
     module.AgentOptions = _options  # type: ignore[attr-defined]
     module.LocalAgentOptions = _options  # type: ignore[attr-defined]
     module.CursorAgentError = _FakeCursorAgentError  # type: ignore[attr-defined]
+    module.ModelSelection = _options  # type: ignore[attr-defined]
+    module.ModelParameterValue = _options  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "cursor_sdk", module)
     return captured
 
@@ -82,6 +84,19 @@ def test_cursor_complete_runs_toolless_agent_in_scratch_dir(
     assert not Path(options["local"]["cwd"]).exists()
     assert captured["message"].startswith("SYSTEM")
     assert captured["message"].endswith("USER")
+
+
+def test_cursor_luna_requests_extra_high_reasoning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured = _install_fake_sdk(
+        monkeypatch, _FakeRunResult(id="run-luna", status="finished", result="{}")
+    )
+    CursorProvider("gpt-5.6-luna", api_key="k").complete("s", "u")
+    selection = captured["options"]["model"]
+    assert selection["id"] == "gpt-5.6-luna"
+    params = {item["id"]: item["value"] for item in selection["params"]}
+    assert params == {"context": "1m", "reasoning": "xhigh", "fast": "false"}
 
 
 def test_cursor_non_finished_status_raises(monkeypatch: pytest.MonkeyPatch) -> None:

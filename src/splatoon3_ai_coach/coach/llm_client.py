@@ -352,6 +352,9 @@ class CursorProvider(LLMProvider):
     empty scratch directory, so the model can only answer in text and never
     sees or edits the repo. The SDK has no separate system-prompt field, so
     both prompts are sent as one message. Never logs the API key.
+
+    ``gpt-5.6-luna`` is sent with reasoning ``xhigh`` (Extra High). Context
+    stays at the catalog default ``1m`` and Fast stays off.
     """
 
     def __init__(
@@ -400,6 +403,8 @@ class CursorProvider(LLMProvider):
                 AgentOptions,
                 CursorAgentError,
                 LocalAgentOptions,
+                ModelParameterValue,
+                ModelSelection,
             )
         except ImportError as exc:
             raise RuntimeError(
@@ -409,7 +414,9 @@ class CursorProvider(LLMProvider):
         with tempfile.TemporaryDirectory(prefix="s3-coach-cursor-") as scratch:
             options = AgentOptions(
                 api_key=self.api_key,
-                model=self.model,
+                model=_cursor_model_selection(
+                    self.model, ModelSelection, ModelParameterValue
+                ),
                 local=LocalAgentOptions(cwd=scratch),
                 tools=[],
             )
@@ -428,6 +435,35 @@ class CursorProvider(LLMProvider):
         if not result.result.strip():
             raise RuntimeError(f"Cursor returned empty content for model={self.model!r}")
         return result.result
+
+
+_LUNA_MODEL_ID = "gpt-5.6-luna"
+_LUNA_CONTEXT = "1m"
+_LUNA_REASONING = "xhigh"
+_LUNA_FAST = "false"
+
+
+def _cursor_model_selection(
+    model: str,
+    model_selection_cls: Any,
+    model_parameter_cls: Any,
+) -> Any:
+    """Return the Cursor model argument for one coaching call.
+
+    Bare ``gpt-5.6-luna`` currently resolves to the catalog default
+    (1M context, medium reasoning, Fast off). Extra High is requested
+    explicitly; context and Fast stay at that default.
+    """
+    if model != _LUNA_MODEL_ID:
+        return model
+    return model_selection_cls(
+        id=model,
+        params=[
+            model_parameter_cls(id="context", value=_LUNA_CONTEXT),
+            model_parameter_cls(id="reasoning", value=_LUNA_REASONING),
+            model_parameter_cls(id="fast", value=_LUNA_FAST),
+        ],
+    )
 
 
 def _openai_message_content(data: dict[str, Any]) -> str | None:
