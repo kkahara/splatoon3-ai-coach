@@ -10,12 +10,12 @@ changed. No job was requeued.
 | Item | Value |
 |------|--------|
 | Branch | `feature/significant-events-continuity` |
-| HEAD / production revision | `5ad8810175a38719ef23ae99321ae1512ad2844a` |
+| Production revision | `5ad8810175a38719ef23ae99321ae1512ad2844a` |
 | Production image | `s3-coaching-app:death-tol-5ad8810175a3` |
-| Remediation commit SHA | none; the ownership fix is still uncommitted |
-| Working tree | `src/splatoon3_ai_coach/coach/match_report_facts.py`, `tests/test_match_report_facts.py` |
+| Remediation commit SHA | `b2ddd767cdd909675d7c316d75d792fdaefa4c42` |
+| Working tree at validation | `src/splatoon3_ai_coach/coach/match_report_facts.py`, `tests/test_match_report_facts.py` |
 
-Uncommitted file hashes for the local remediation:
+Validated file hashes for the local remediation:
 
 - `match_report_facts.py`: `1d4944ccd44066654e6db4972ace0e80315966759e999b206042049ab9f73a72`
 - `test_match_report_facts.py`: `e551394e699ece62f6659cbaef326af6af07f1ffc3373d0190c2c272d3afddc8`
