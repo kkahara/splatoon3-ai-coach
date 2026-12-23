@@ -1,43 +1,99 @@
-The public site is not running locally right now. Docker is stopped, and nothing is listening on port 8770 or port 5173. Your last `docker compose up` failed because the Docker daemon was not running.
+# S3 Coach public frontend
 
-**Port 8770 is the real site.** The container runs `s3-coach public-site` and serves the built React app from `web/public/dist`. The image build compiles that app from `web/public/src` in a Node stage, so the frontend and backend always come from the same build context; a local `web/public/dist` is never copied in. Locally, Docker Compose publishes that as `http://127.0.0.1:8770`. Production uses the same image. Compose also attaches the app to the external `textroute_web` network so the reverse proxy can reach it. Vite is not in the final image.
+Private React/Vite UI for the public S3 Coach site. This repository was extracted from `kkahara/splatoon3-ai-coach` at `e80c50bcb446c93a930c30cf383a5c145673091c` (`web/public/`). The backend and the current production image stay in s3-coach.
 
-Every image build needs `GIT_SHA`, the full SHA of the commit being built. It becomes the `org.opencontainers.image.revision` label, and the build fails without it. Uncommitted changes would make that label wrong, so build from a clean checkout of the commit.
+Production still serves a combined UI + API deployment. This repo does not deploy and does not change that image.
 
-**Port 5173 is only the frontend dev server.** `npm run dev` in `web/public` starts Vite there and proxies `/api` to `http://127.0.0.1:8770`. It was used to preview page edits without rebuilding the image. It is not the production site, and it does nothing useful unless the API on 8770 is up.
+## Requirements
 
-To restart the local container site:
+Use Node.js 22 LTS. `.nvmrc`, `package.json` `engines`, GitHub Actions, and this README all pin that version.
 
-```bash
-open -a Docker
-cd /Users/kenjikahara/splatoon3-ai-coach
-GIT_SHA=$(git rev-parse HEAD) docker compose up -d --build app
-```
+Dependency engines that drove the pin:
 
-Then open `http://127.0.0.1:8770`. The `app` service starts the database as well. Source changes under `web/public/src` appear in that container after the same rebuild; there is no separate `npm run build` step.
-
+- Vitest 5 requires `^22.12.0 || ^24.0.0 || >=26.0.0`
+- jsdom 29 requires `^20.19.0 || ^22.13.0 || >=24.0.0`
+- MSW 3 requires `>=22.12.0`
 
 ```bash
-cd /Users/kenjikahara/splatoon3-ai-coach/web/public
-npm run dev
+nvm use
+npm ci
 ```
 
+## Scripts
 
+| Command | What it does |
+|---|---|
+| `npm run dev` | Vite on port 5173. Mocking follows `VITE_USE_MSW` in the loaded env. |
+| `npm run dev:mock` | Vite with MSW. No backend required. |
+| `npm run dev:integrated` | Vite with MSW off. `/api` is proxied to `VITE_DEV_API_PROXY`. |
+| `npm test` | Runs `test:unit` and `test:ui`. |
+| `npm run test:unit` | Existing Node helper tests. |
+| `npm run test:ui` | Vitest + React Testing Library + jsdom component tests. |
+| `npm run build` | Production bundle in `dist/`. |
 
-Yes. Production has its own file at /srv/www/s3-coaching/.env on the server. The deploy leaves that file alone, so the Stripe values you added locally were not copied.
+## Environment
 
-That file does not have PUBLIC_STRIPE_SECRET_KEY or PUBLIC_STRIPE_WEBHOOK_SECRET yet. Add both lines there:
+Copy `.env.example` to `.env.local` for machine-specific values. Only `VITE_` variables are visible to the browser. Do not put Stripe secrets, database URLs, or storage keys here.
 
-Voucher redemption also needs `PUBLIC_VOUCHER_HMAC_SECRET` in that same file. It is an HMAC key, not a voucher code. Leave it unset only when no voucher will be entered: submissions without a code keep working, and a request that includes a code fails closed. Do not commit the value. See `docs/public_site/VOUCHERS.md`.
+| Variable | Default | Meaning |
+|---|---|---|
+| `VITE_API_BASE` | empty | Empty keeps same-origin `/api/...` requests and cookies. |
+| `VITE_DEV_API_PROXY` | `http://127.0.0.1:8770` | Vite `/api` proxy target when mock mode is off. |
+| `VITE_USE_MSW` | unset | `1` enables MSW in Vite development only. |
 
-To issue or check vouchers in production, run `docker compose exec app s3-coach public-admin voucher issue|status|list` from that directory; `docs/public_site/VOUCHERS.md` has the exact commands.
+Upload PUTs still use the backend-issued `upload.url`. The API base never rewrites those URLs.
 
+## Mock mode
 
-ssh Hetzner
-cd /srv/www/s3-coaching
-nano .env
-Then recreate the app container so it reads the file again:
+Mock mode is explicit. It starts only when both of these are true:
 
+- Vite is running in development (`import.meta.env.DEV`)
+- `VITE_USE_MSW=1`
 
-docker compose up -d --force-recreate --no-deps app
-A restart is not enough. Compose only loads .env when the container is created.
+```bash
+npm run dev:mock
+```
+
+Then open `http://127.0.0.1:5173`. Port 8770 can be empty. MSW intercepts `/api` in the browser.
+
+Seeded mock accounts:
+
+- `player@example.com` / `password`
+- `admin@example.com` / `password`
+
+Guest review fixtures:
+
+- `/en/review/guest-review-token` — `unit_v1` report
+- `/en/review/guest-match-token` — `match_v2` report
+- `/en/review/guest-unpaid-token` — payment required
+- `/en/review/guest-review-code-token` — review-code unpaid flow
+
+Production builds never start MSW, even if `VITE_USE_MSW` is present at build time.
+
+## Integrated development
+
+To talk to a real FastAPI process on port 8770:
+
+```bash
+npm run dev:integrated
+```
+
+Vite keeps proxying `/api` to `http://127.0.0.1:8770` unless `VITE_DEV_API_PROXY` overrides it. Leave `VITE_API_BASE` empty so cookies stay same-origin through that proxy.
+
+## Tests
+
+Tests do not need a backend. Node helper tests cover form/review helpers and the API base resolver. UI tests cover submit, login, coaching history, unpaid checkout, payment reconcile, `unit_v1` review, `match_v2` report rendering, and polling.
+
+```bash
+npm test
+npm run test:unit
+npm run test:ui
+```
+
+## Contract snapshot
+
+`contract/openapi.e80c50b.json` is the FastAPI OpenAPI export from the source commit. See `contract/README.md` for generation notes and known frontend/backend mismatches.
+
+## Provenance
+
+See `PROVENANCE.md` and `docs/`.
