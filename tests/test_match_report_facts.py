@@ -263,6 +263,145 @@ def test_uncited_clock_remains_a_distinct_hud_clock_failure() -> None:
     assert "reason=death_not_on_cited_evidence" not in message
 
 
+_PRODUCTION_DEATH_SENTENCE = (
+    "Protect your life more deliberately when your team is already ahead. "
+    "The 4:11 death happened during a 3-versus-2 advantage, and the next "
+    "observed state was even at 4:07; the records do not show why the death "
+    "occurred, but preserving that life would have maintained your team’s "
+    "available numbers during the favorable situation."
+)
+
+
+def _segment(
+    alias: str,
+    *,
+    track: str,
+    state: str,
+    clock: EvidenceGameClock,
+    start: float,
+    end: float,
+    evidence_id: str,
+) -> EvidenceRef:
+    return EvidenceRef(
+        alias=alias,
+        source="segment",
+        track=track,
+        state=state,
+        start_earliest=start,
+        end_latest=end,
+        snapshot_times=[start],
+        evidence_ids=[evidence_id],
+        game_clock=clock,
+    )
+
+
+def _s3_ekqw3fug_context() -> MatchCoachingContext:
+    return MatchCoachingContext(
+        analysis_id="s3-ekqw3fug",
+        battle_mode_id="rainmaker",
+        stage_id="undertow_spillway",
+        game_flow_sha256="abc",
+        match={
+            "domain_start": 18.0,
+            "domain_end": None,
+            "domain_end_reason": None,
+            "battle_mode_id": "rainmaker",
+            "stage_id": "undertow_spillway",
+        },
+        evidence=[
+            _segment(
+                "E84",
+                track="roster",
+                state="3v2",
+                clock=_clock("4:15", 255, 62.5),
+                start=62.5,
+                end=68.5,
+                evidence_id="roster-415",
+            ),
+            _segment(
+                "E86",
+                track="player_lifecycle",
+                state="dead",
+                clock=_clock("4:11", 251, 66.5),
+                start=66.5,
+                end=69.0,
+                evidence_id="dead-411",
+            ),
+            _segment(
+                "E99",
+                track="roster",
+                state="3v3",
+                clock=_clock("4:07", 247, 70.5),
+                start=70.5,
+                end=73.5,
+                evidence_id="roster-407",
+            ),
+        ],
+    )
+
+
+def _validate_against(
+    text: str,
+    aliases: list[str],
+    context: MatchCoachingContext,
+    *,
+    site: str = "key_moments",
+) -> object:
+    payload = _payload(text, aliases)
+    if site == "improvement_opportunity":
+        payload["key_moments"] = []
+        payload["improvement_opportunity"] = {
+            "text": text,
+            "role": "interpretation",
+            "evidence_aliases": aliases,
+        }
+    return validate_match_coaching_report(json.dumps(payload), context)
+
+
+def test_established_death_keeps_its_clock_when_a_later_state_clock_appears() -> None:
+    report = _validate_against(
+        _PRODUCTION_DEATH_SENTENCE,
+        ["E84", "E86", "E99"],
+        _s3_ekqw3fug_context(),
+        site="improvement_opportunity",
+    )
+    assert report.improvement_opportunity is not None
+    assert "4:11" in report.improvement_opportunity.text
+    assert "4:07" in report.improvement_opportunity.text
+
+
+def test_unsupported_death_timestamp_is_still_rejected() -> None:
+    try:
+        _validate_against(
+            "A death occurred at 4:07.",
+            ["E84", "E86", "E99"],
+            _s3_ekqw3fug_context(),
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=4:07" in message
+    assert "cited_aliases=E84, E86, E99" in message
+
+
+def test_anaphoric_death_does_not_excuse_a_new_death_clock() -> None:
+    try:
+        _validate_against(
+            "The 4:11 death happened during a 3-versus-2 advantage, "
+            "and the death occurred at 4:07.",
+            ["E84", "E86", "E99"],
+            _s3_ekqw3fug_context(),
+        )
+    except MatchReportValidationError as exc:
+        message = str(exc)
+    else:
+        raise AssertionError("expected MatchReportValidationError")
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=4:07" in message
+
+
 def test_video_time_with_hud_clock_remains_a_distinct_failure() -> None:
     message = _invalid(
         "Ally control began at 62.0.",

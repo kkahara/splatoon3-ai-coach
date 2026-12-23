@@ -34,7 +34,8 @@ _LISTED_CLOCK = re.compile(
 )
 _FOLLOWED_BY = re.compile(r"\bfollowed(?:\s+\w+){0,2}\s+by\b", re.I)
 _WINDOW_STOP = re.compile(
-    r"\b(?:followed(?:\s+\w+){0,2}\s+by|roster|state|wipe|active again)\b",
+    r"\b(?:followed(?:\s+\w+){0,2}\s+by|roster|state|wipe|active again|"
+    r"deaths?|died|dead|eliminated|elimination)\b",
     re.I,
 )
 _RECOVERY_CUE = re.compile(
@@ -43,6 +44,11 @@ _RECOVERY_CUE = re.compile(
 )
 _FROM_TO_INTERVAL = re.compile(
     r"\bfrom\s+(\d{1,2}:\d{2})\s+to\s+(\d{1,2}:\d{2})\b",
+    re.I,
+)
+_CLOCK_BEFORE_DEATH = re.compile(r"(\d{1,2}:\d{2})\s+$")
+_ANAPHORIC_DEATH_PREFIX = re.compile(
+    r"\b(?:the|that|this)\s+(?:same\s+)?$",
     re.I,
 )
 
@@ -71,12 +77,15 @@ def _check_sentence_deaths(
     clocks = [item for item in expressions if item.kind == "match_time"]
     if not clocks:
         return
+    established: list[TimeExpression] = []
     for death in _DEATH_CLAIM.finditer(sentence):
-        for clock in _clocks_for_death(sentence, death, clocks):
+        bound = _clocks_for_death(sentence, death, clocks, established)
+        for clock in bound:
             if any(
                 _alias_supports_death(ref, context) and _clock_supports(ref, clock)
                 for ref in pool
             ):
+                established.append(clock)
                 continue
             raise PlayerTimeValidationError(
                 statement=site,
@@ -95,10 +104,16 @@ def _clocks_for_death(
     sentence: str,
     death: re.Match[str],
     clocks: list[TimeExpression],
+    established: list[TimeExpression],
 ) -> list[TimeExpression]:
+    preceding = _clock_immediately_before_death(sentence, death, clocks)
+    if preceding is not None:
+        return [preceding]
     listed = _listed_death_clocks(sentence, death, clocks)
     if listed:
         return listed
+    if established and _death_refers_to_established_event(sentence, death):
+        return []
     nearest = _nearest_clock(
         death.start(),
         death.end(),
@@ -107,6 +122,25 @@ def _clocks_for_death(
     if nearest is None or _clock_belongs_elsewhere(sentence, death, nearest):
         return []
     return [nearest]
+
+
+def _clock_immediately_before_death(
+    sentence: str,
+    death: re.Match[str],
+    clocks: list[TimeExpression],
+) -> TimeExpression | None:
+    match = _CLOCK_BEFORE_DEATH.search(sentence[: death.start()])
+    if match is None:
+        return None
+    token = match.group(1)
+    for clock in clocks:
+        if (clock.display or clock.token) == token:
+            return clock
+    return None
+
+
+def _death_refers_to_established_event(sentence: str, death: re.Match[str]) -> bool:
+    return bool(_ANAPHORIC_DEATH_PREFIX.search(sentence[: death.start()]))
 
 
 def _listed_death_clocks(
