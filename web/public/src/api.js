@@ -1,7 +1,9 @@
+import { apiUrl } from "./apiBase.js";
+
 /** Fetch helpers. They never log the review token. */
 
 export async function loadConfig() {
-  const response = await fetch("/api/config");
+  const response = await fetch(apiUrl("/api/config"));
   if (!response.ok) {
     throw new Error("The coaching site is unavailable.");
   }
@@ -9,7 +11,7 @@ export async function loadConfig() {
 }
 
 export async function validateVoucher(code) {
-  const response = await fetch("/api/vouchers/validate", {
+  const response = await fetch(apiUrl("/api/vouchers/validate"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code }),
@@ -18,7 +20,7 @@ export async function validateVoucher(code) {
 }
 
 export async function createSubmission(body) {
-  const response = await fetch("/api/submissions", {
+  const response = await fetch(apiUrl("/api/submissions"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -38,7 +40,7 @@ export async function uploadVideo(upload, file) {
 }
 
 export async function recordPageView() {
-  const response = await fetch("/api/funnel/page-view", { method: "POST" });
+  const response = await fetch(apiUrl("/api/funnel/page-view"), { method: "POST" });
   if (!response.ok) {
     throw new Error("The coaching site is unavailable.");
   }
@@ -46,14 +48,14 @@ export async function recordPageView() {
 }
 
 export async function openCheckout(token) {
-  const response = await fetch(`/api/submissions/${encodeURIComponent(token)}/checkout`, {
+  const response = await fetch(apiUrl(`/api/submissions/${encodeURIComponent(token)}/checkout`), {
     method: "POST",
   });
   return readCheckout(response);
 }
 
 export async function openOwnedCheckout(id) {
-  const response = await fetch(`/api/me/submissions/${encodeURIComponent(id)}/checkout`, {
+  const response = await fetch(apiUrl(`/api/me/submissions/${encodeURIComponent(id)}/checkout`), {
     method: "POST",
   });
   return readCheckout(response);
@@ -62,7 +64,7 @@ export async function openOwnedCheckout(id) {
 /** One-shot Stripe session reconcile while payment_state is checkout_created. */
 export async function reconcilePayment(token) {
   const response = await fetch(
-    `/api/submissions/${encodeURIComponent(token)}/reconcile-payment`,
+    apiUrl(`/api/submissions/${encodeURIComponent(token)}/reconcile-payment`),
     { method: "POST" },
   );
   return read(response, "Payment status could not be refreshed.");
@@ -70,7 +72,7 @@ export async function reconcilePayment(token) {
 
 export async function reconcileOwnedPayment(id) {
   const response = await fetch(
-    `/api/me/submissions/${encodeURIComponent(id)}/reconcile-payment`,
+    apiUrl(`/api/me/submissions/${encodeURIComponent(id)}/reconcile-payment`),
     { method: "POST" },
   );
   return read(response, "Payment status could not be refreshed.");
@@ -85,7 +87,7 @@ async function readCheckout(response) {
 }
 
 export async function markUploaded(token) {
-  const response = await fetch(`/api/submissions/${encodeURIComponent(token)}/uploaded`, {
+  const response = await fetch(apiUrl(`/api/submissions/${encodeURIComponent(token)}/uploaded`), {
     method: "POST",
   });
   const payload = await response.json().catch(() => ({}));
@@ -107,7 +109,7 @@ async function read(response, fallback) {
 }
 
 export async function sendContact(body) {
-  const response = await fetch("/api/contact", {
+  const response = await fetch(apiUrl("/api/contact"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -116,7 +118,7 @@ export async function sendContact(body) {
 }
 
 export async function loadAccount() {
-  const response = await fetch("/api/me");
+  const response = await fetch(apiUrl("/api/me"));
   if (response.status === 401 || response.status === 404 || response.status === 503) {
     return null;
   }
@@ -124,7 +126,7 @@ export async function loadAccount() {
 }
 
 export async function registerAccount(body) {
-  const response = await fetch("/api/auth/register", {
+  const response = await fetch(apiUrl("/api/auth/register"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -136,7 +138,7 @@ const verifyRequests = new Map();
 
 export function verifyAccount(token) {
   if (!verifyRequests.has(token)) {
-    const pending = fetch("/api/auth/verify", {
+    const pending = fetch(apiUrl("/api/auth/verify"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ token }),
@@ -151,7 +153,7 @@ export function verifyAccount(token) {
 export async function loginAccount(body) {
   let response;
   try {
-    response = await fetch("/api/auth/login", {
+    response = await fetch(apiUrl("/api/auth/login"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
@@ -163,7 +165,7 @@ export async function loginAccount(body) {
 }
 
 export async function forgotPassword(email) {
-  const response = await fetch("/api/auth/forgot", {
+  const response = await fetch(apiUrl("/api/auth/forgot"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email }),
@@ -172,7 +174,7 @@ export async function forgotPassword(email) {
 }
 
 export async function resetPassword(body) {
-  const response = await fetch("/api/auth/reset", {
+  const response = await fetch(apiUrl("/api/auth/reset"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
@@ -181,12 +183,12 @@ export async function resetPassword(body) {
 }
 
 export async function logoutAccount() {
-  const response = await fetch("/api/auth/logout", { method: "POST" });
+  const response = await fetch(apiUrl("/api/auth/logout"), { method: "POST" });
   return read(response, "Log out did not finish.");
 }
 
 export async function confirmNotices(token) {
-  const response = await fetch("/api/notices/confirm", {
+  const response = await fetch(apiUrl("/api/notices/confirm"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ token }),
@@ -195,7 +197,7 @@ export async function confirmNotices(token) {
 }
 
 export async function saveNoticePreference(enabled) {
-  const response = await fetch("/api/me/notice-preference", {
+  const response = await fetch(apiUrl("/api/me/notice-preference"), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
@@ -204,12 +206,12 @@ export async function saveNoticePreference(enabled) {
 }
 
 export async function loadHistory() {
-  const response = await fetch("/api/me/submissions");
+  const response = await fetch(apiUrl("/api/me/submissions"));
   return read(response, "Past coaching is unavailable.");
 }
 
 export async function shareOwnedReview(id) {
-  const response = await fetch(`/api/me/submissions/${encodeURIComponent(id)}/share`, {
+  const response = await fetch(apiUrl(`/api/me/submissions/${encodeURIComponent(id)}/share`), {
     method: "POST",
   });
   const payload = await read(response, "The review link was not created.");
@@ -218,7 +220,7 @@ export async function shareOwnedReview(id) {
 
 /** Mint a read-only share path from the guest primary write token (never redistributes it). */
 export async function shareGuestReview(token) {
-  const response = await fetch(`/api/submissions/${encodeURIComponent(token)}/share`, {
+  const response = await fetch(apiUrl(`/api/submissions/${encodeURIComponent(token)}/share`), {
     method: "POST",
   });
   const payload = await read(response, "The review link was not created.");
@@ -229,7 +231,7 @@ export async function sendFeedback({ token, id, body }) {
   const path = id
     ? `/api/me/submissions/${encodeURIComponent(id)}/feedback`
     : `/api/submissions/${encodeURIComponent(token)}/feedback`;
-  const response = await fetch(path, {
+  const response = await fetch(apiUrl(path), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ body }),
@@ -243,14 +245,14 @@ function localeQuery(locale) {
 
 export async function loadOwnedSubmission(id, locale) {
   const response = await fetch(
-    `/api/me/submissions/${encodeURIComponent(id)}${localeQuery(locale)}`,
+    apiUrl(`/api/me/submissions/${encodeURIComponent(id)}${localeQuery(locale)}`),
   );
   return read(response, "This review was not found.");
 }
 
 export async function loadSubmission(token, locale) {
   const response = await fetch(
-    `/api/submissions/${encodeURIComponent(token)}${localeQuery(locale)}`,
+    apiUrl(`/api/submissions/${encodeURIComponent(token)}${localeQuery(locale)}`),
   );
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -284,58 +286,58 @@ function boundedAdminQuery({ q = "", cursor = "", limit = 25, ...filters } = {})
 
 export async function loadAdminPipeline(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/pipeline?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/pipeline?${query}`));
   return read(response, "Pipeline metrics are unavailable.");
 }
 
 export async function loadAdminFailures(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/failures?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/failures?${query}`));
   return read(response, "Failures are unavailable.");
 }
 
 export async function loadAdminCoaching(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/coaching?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/coaching?${query}`));
   return read(response, "Coaching metrics are unavailable.");
 }
 
 export async function loadAdminVersions(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/versions?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/versions?${query}`));
   return read(response, "Version metrics are unavailable.");
 }
 
 export async function loadAdminLlm(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/llm?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/llm?${query}`));
   return read(response, "LLM metrics are unavailable.");
 }
 
 export async function loadAdminProduct(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/product?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/product?${query}`));
   return read(response, "Product metrics are unavailable.");
 }
 
 export async function loadAdminFailureSummary(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/failures/summary?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/failures/summary?${query}`));
   return read(response, "Failure summary is unavailable.");
 }
 
 export async function loadAdminOverview() {
-  const response = await fetch("/api/admin/overview");
+  const response = await fetch(apiUrl("/api/admin/overview"));
   return read(response, "Admin overview is unavailable.");
 }
 
 export async function loadAdminPrice() {
-  const response = await fetch("/api/admin/price");
+  const response = await fetch(apiUrl("/api/admin/price"));
   return read(response, "The analysis price is unavailable.");
 }
 
 export async function saveAdminPrice(priceCents) {
-  const response = await fetch("/api/admin/price", {
+  const response = await fetch(apiUrl("/api/admin/price"), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ price_cents: priceCents }),
@@ -345,7 +347,7 @@ export async function saveAdminPrice(priceCents) {
 
 /** Only the fields present are changed; null restores a guest or network default. */
 export async function saveAdminUploadLimits(changes) {
-  const response = await fetch("/api/admin/upload-limit", {
+  const response = await fetch(apiUrl("/api/admin/upload-limit"), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(changes),
@@ -354,12 +356,12 @@ export async function saveAdminUploadLimits(changes) {
 }
 
 export async function loadAdminWorkerCapacity() {
-  const response = await fetch("/api/admin/worker-capacity");
+  const response = await fetch(apiUrl("/api/admin/worker-capacity"));
   return read(response, "Worker capacity is unavailable.");
 }
 
 export async function saveAdminWorkerCapacity(maxConcurrentJobs) {
-  const response = await fetch("/api/admin/worker-capacity", {
+  const response = await fetch(apiUrl("/api/admin/worker-capacity"), {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ max_concurrent_jobs: maxConcurrentJobs }),
@@ -369,17 +371,17 @@ export async function saveAdminWorkerCapacity(maxConcurrentJobs) {
 
 export async function loadAdminRequests(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/requests?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/requests?${query}`));
   return read(response, "Requests are unavailable.");
 }
 
 export async function loadAdminRequest(id) {
-  const response = await fetch(`/api/admin/requests/${encodeURIComponent(id)}`);
+  const response = await fetch(apiUrl(`/api/admin/requests/${encodeURIComponent(id)}`));
   return read(response, "This request was not found.");
 }
 
 export async function retryAdminRequest(id, note) {
-  return read(await fetch(`/api/admin/requests/${encodeURIComponent(id)}/retry`, {
+  return read(await fetch(apiUrl(`/api/admin/requests/${encodeURIComponent(id)}/retry`), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ note }),
@@ -387,35 +389,35 @@ export async function retryAdminRequest(id, note) {
 }
 
 export async function loadAdminReference(reference) {
-  const response = await fetch(`/api/admin/reference/${encodeURIComponent(reference)}`);
+  const response = await fetch(apiUrl(`/api/admin/reference/${encodeURIComponent(reference)}`));
   return read(response, "No submission has that reference.");
 }
 
 export async function loadAdminUsers(options = {}) {
   const query = boundedAdminQuery(options);
-  const response = await fetch(`/api/admin/users?${query}`);
+  const response = await fetch(apiUrl(`/api/admin/users?${query}`));
   return read(response, "Users are unavailable.");
 }
 
 export async function loadAdminUser(id) {
-  const response = await fetch(`/api/admin/users/${encodeURIComponent(id)}`);
+  const response = await fetch(apiUrl(`/api/admin/users/${encodeURIComponent(id)}`));
   return read(response, "This user was not found.");
 }
 
 export async function createReviewCodeSubmission(body) {
-  return read(await fetch("/api/review-code-submissions", {
+  return read(await fetch(apiUrl("/api/review-code-submissions"), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), "The review-code submission was not accepted.");
 }
 
 export async function validateReviewVoucher(code) {
-  return read(await fetch("/api/review-code-submissions/validate-voucher", {
+  return read(await fetch(apiUrl("/api/review-code-submissions/validate-voucher"), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }),
   }), "That voucher code was not recognized.");
 }
 
 export async function resendReviewContact(token) {
-  const response = await fetch(`/api/submissions/${encodeURIComponent(token)}/verify-contact`, {
+  const response = await fetch(apiUrl(`/api/submissions/${encodeURIComponent(token)}/verify-contact`), {
     method: "POST",
   });
   if (response.status === 429) {
@@ -431,21 +433,21 @@ export async function resendReviewContact(token) {
 }
 
 export async function changeReviewContact(token, email) {
-  return read(await fetch(`/api/submissions/${encodeURIComponent(token)}/contact-email`, {
+  return read(await fetch(apiUrl(`/api/submissions/${encodeURIComponent(token)}/contact-email`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
   }), "The email address could not be changed.");
 }
 
 export async function loadRecordings() {
-  return read(await fetch("/api/admin/recordings"), "Recording queue unavailable.");
+  return read(await fetch(apiUrl("/api/admin/recordings")), "Recording queue unavailable.");
 }
 
 export async function loadRecording(id) {
-  return read(await fetch(`/api/admin/recordings/${encodeURIComponent(id)}`), "Recording job unavailable.");
+  return read(await fetch(apiUrl(`/api/admin/recordings/${encodeURIComponent(id)}`)), "Recording job unavailable.");
 }
 
 export async function requestRecordingUpload(id, body) {
-  return read(await fetch(`/api/admin/recordings/${encodeURIComponent(id)}/upload`, {
+  return read(await fetch(apiUrl(`/api/admin/recordings/${encodeURIComponent(id)}/upload`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), "The recording upload was not granted.");
 }
@@ -464,25 +466,25 @@ export async function putRecording(upload, file) {
 }
 
 export async function cancelRecordingUpload(id, body) {
-  return read(await fetch(`/api/admin/recordings/${encodeURIComponent(id)}/upload/cancel`, {
+  return read(await fetch(apiUrl(`/api/admin/recordings/${encodeURIComponent(id)}/upload/cancel`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), "The upload could not be cancelled.");
 }
 
 export async function confirmRecordingUpload(id, body) {
-  return read(await fetch(`/api/admin/recordings/${encodeURIComponent(id)}/upload/confirm`, {
+  return read(await fetch(apiUrl(`/api/admin/recordings/${encodeURIComponent(id)}/upload/confirm`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), "The uploaded recording could not be verified.");
 }
 
 export async function closeUnpaidRecording(id, body) {
-  return read(await fetch(`/api/admin/recordings/${encodeURIComponent(id)}/close-unpaid`, {
+  return read(await fetch(apiUrl(`/api/admin/recordings/${encodeURIComponent(id)}/close-unpaid`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), "The unpaid request could not be closed.");
 }
 
 export async function recordingAction(id, body) {
-  return read(await fetch(`/api/admin/recordings/${encodeURIComponent(id)}/actions`, {
+  return read(await fetch(apiUrl(`/api/admin/recordings/${encodeURIComponent(id)}/actions`), {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
   }), "Recording job could not be updated.");
 }

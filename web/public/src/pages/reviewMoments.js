@@ -8,6 +8,8 @@
  * warning; the moment falls back to its observed facts.
  */
 
+import { apiUrl } from "../apiBase.js";
+
 const WITHHELD_STATUSES = ["contains_unverified_wording", "blocked_unsupported_claim"];
 const ATTEMPTED_STATES = ["recommendation", "no_recommendation", "blocked"];
 
@@ -145,7 +147,8 @@ export function momentAnchor(index) {
  */
 export function mediaResourceUrl(frameBase, index, kind, retryCount = 0) {
   const base = `${frameBase}/moments/${index}/${kind}`;
-  return retryCount > 0 ? `${base}?refresh=1` : base;
+  const path = retryCount > 0 ? `${base}?refresh=1` : base;
+  return apiUrl(path);
 }
 
 /** Advance media error state; at most one refresh before fail-closed. */
