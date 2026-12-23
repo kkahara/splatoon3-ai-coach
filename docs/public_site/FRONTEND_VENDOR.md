@@ -13,4 +13,37 @@ The image build does not fetch the frontend repository and does not use GitHub c
 
 s3-coach CI no longer runs public-frontend unit tests. Those tests live in `kkahara/s3-coach-public-frontend`. s3-coach CI still builds the vendored copy on Node 22 and still runs `web/vmv` tests.
 
-See `web/public/VENDOR.md` for the archive command and update rule.
+## Updating the pin
+
+Frontend changes land in `kkahara/s3-coach-public-frontend`. s3-coach then vendors one full commit SHA:
+
+```bash
+.venv/bin/python tools/diagnostics/vendor_public_frontend.py \
+  --frontend-repo /path/to/s3-coach-public-frontend \
+  --sha <40-character-frontend-commit>
+```
+
+The helper refuses a dirty frontend tree, a short SHA, and archives that contain `node_modules/`, `dist/`, or `.env`. It replaces `web/public/` from `git archive <sha>`, rewrites `web/public/VENDOR.md`, and writes `web/public/VENDOR_MANIFEST.sha256`.
+
+The Dockerfile stays unchanged. The image build still copies in-tree `web/public/` and does not clone the private frontend repository.
+
+## Local development
+
+Production still serves the combined UI+API image. FastAPI continues to mount `web/public/dist`.
+
+Public UI work happens in `kkahara/s3-coach-public-frontend`, not in the vendored copy:
+
+```bash
+# Mock UI, no FastAPI required
+npm run dev:mock
+
+# Integrated UI against a local API
+s3-coach public-site --port 8770
+npm run dev:integrated
+```
+
+Leave `VITE_API_BASE` empty so the Vite `/api` proxy keeps cookies same-origin. See the frontend repository README for mock accounts and fixture review URLs.
+
+`web/public/` may still be built locally to check the combined image. It is not the place for new UI features.
+
+See `web/public/VENDOR.md` for the current archive command and update rule.

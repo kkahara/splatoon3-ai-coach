@@ -99,6 +99,7 @@ request observed at five-minute resolution, not the last browser page view.
 | `roster_reach_equivalence.py` | Production-equivalence check for the promoted A1 +16 / O3 +8 search extensions: production vs zero-extension detector on every roster-baseline and held-out frame, against the Experiment 3 reference and the sealed held-out key |
 | `roster_heldout_reach.py` | Held-out validation of the frozen reach candidate (A1 +16, O3 +8) vs production: `build` scans a pre-registered fresh live pool, samples random + discordant strata and seals the key; `score` reports paired slot transitions, X precision/recall, side counts, raw AvB and overlays after human labeling |
 | `roster_x_appearance.py` | Read-only X appearance study: compares live false-negative and correctly detected roster X slots (production ROI, templates, masks and 0.03 threshold) with per-slot measurements, within-frame pairs, a diagnostic context-margin probe and contact sheets |
+| `vendor_public_frontend.py` | Replace vendored `web/public/` from a clean local frontend checkout at one full commit SHA; rewrite `VENDOR.md` and `VENDOR_MANIFEST.sha256`. Local operator helper only; the image build never runs it |
 
 ### reports/
 
