@@ -95,6 +95,17 @@ def _context() -> MatchCoachingContext:
                 evidence_id="dead-347",
             ),
             EvidenceRef(
+                alias="E150",
+                source="segment",
+                track="roster",
+                state="2v3",
+                start_earliest=87.0,
+                end_latest=88.0,
+                snapshot_times=[87.0],
+                evidence_ids=["roster-349"],
+                game_clock=_clock("3:49", 229, 87.0),
+            ),
+            EvidenceRef(
                 alias="E166",
                 source="segment",
                 track="player_lifecycle",
@@ -243,6 +254,156 @@ def test_explicit_death_at_an_interval_end_still_requires_death_evidence() -> No
     )
     assert "reason=death_not_on_cited_evidence" in message
     assert "temporal_expression=4:18" in message
+
+
+def test_survival_until_death_keeps_the_end_clock_and_drops_the_start() -> None:
+    report = _validate(
+        "You were alive from 4:18 until your 3:49 death.",
+        ["E112", "E143"],
+    )
+    assert "4:18" in report.key_moments[0].text
+    assert "3:49" in report.key_moments[0].text
+
+
+def test_survival_until_death_still_requires_the_death_clock() -> None:
+    message = _invalid(
+        "You were alive from 4:18 until your 3:49 death.",
+        ["E112", "E150"],
+    )
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=3:49" in message
+    assert "temporal_expression=4:18" not in message
+
+
+def test_survived_until_dying_at_clock_owns_the_death_clock() -> None:
+    report = _validate(
+        "You survived from 4:18 until dying at 3:49.",
+        ["E112", "E143"],
+    )
+    assert "3:49" in report.key_moments[0].text
+
+
+def test_survived_until_dying_does_not_bind_the_survival_start() -> None:
+    message = _invalid(
+        "You survived from 4:18 until dying at 3:49.",
+        ["E112", "E150"],
+    )
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=3:49" in message
+    assert "temporal_expression=4:18" not in message
+
+
+def test_without_dying_interval_clocks_are_not_death_clocks() -> None:
+    report = _validate(
+        "You stayed active from 3:39 to 2:57 without dying.",
+        ["E166", "E268"],
+    )
+    assert "3:39" in report.key_moments[0].text
+    assert "2:57" in report.key_moments[0].text
+
+
+def test_avoid_dying_does_not_bind_a_nearby_alive_clock() -> None:
+    report = _validate(
+        "You stayed alive at 4:18 remaining to avoid dying.",
+        ["E112"],
+    )
+    assert "4:18" in report.key_moments[0].text
+
+
+def test_without_dying_does_not_bind_a_nearby_alive_clock() -> None:
+    report = _validate(
+        "You remained active at 4:18 remaining without dying.",
+        ["E112"],
+    )
+    assert "4:18" in report.key_moments[0].text
+
+
+def test_kept_from_dying_until_clock_is_not_a_death_clock() -> None:
+    report = _validate(
+        "You kept from dying until 4:18 remaining.",
+        ["E112"],
+    )
+    assert "4:18" in report.key_moments[0].text
+
+
+def test_dying_sequence_clock_is_not_a_death_clock() -> None:
+    report = _validate(
+        "The dying sequence ended at 4:18 remaining.",
+        ["E112"],
+    )
+    assert "4:18" in report.key_moments[0].text
+
+
+def test_risk_of_dying_does_not_bind_a_nearby_alive_clock() -> None:
+    report = _validate(
+        "There was a risk of dying at 4:18 remaining.",
+        ["E112"],
+    )
+    assert "4:18" in report.key_moments[0].text
+
+
+def test_remained_alive_until_death_at_clock_requires_death_evidence() -> None:
+    report = _validate(
+        "You remained alive until your death at 3:49.",
+        ["E143"],
+    )
+    assert "3:49" in report.key_moments[0].text
+    message = _invalid(
+        "You remained alive until your death at 3:49.",
+        ["E150"],
+    )
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=3:49" in message
+
+
+def test_wipeout_with_clock_is_not_an_elimination_clock() -> None:
+    report = _validate(
+        "You were eliminated twice, followed by a wipeout with 4:18 remaining.",
+        ["E143", "E112"],
+    )
+    assert "4:18" in report.key_moments[0].text
+
+
+def test_eliminated_with_clock_still_requires_death_evidence() -> None:
+    message = _invalid(
+        "You were eliminated with 4:18 remaining.",
+        ["E112"],
+    )
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=4:18" in message
+    report = _validate(
+        "You were eliminated with 3:49 remaining.",
+        ["E143"],
+    )
+    assert "3:49" in report.key_moments[0].text
+
+
+def test_alive_clock_still_cannot_support_a_named_death() -> None:
+    message = _invalid(
+        "A death occurred at 4:18.",
+        ["E112"],
+    )
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "temporal_expression=4:18" in message
+
+
+def test_roster_count_clocks_do_not_compete_with_a_nearby_death() -> None:
+    report = _validate(
+        "The clearest example is the 2v4 at 4:18, followed by 2v3 at 3:49 "
+        "when you died and 0v3 by 3:47.",
+        ["E112", "E143", "E149"],
+    )
+    assert "3:49" in report.key_moments[0].text
+
+
+def test_ambiguous_unowned_clocks_are_not_assigned_to_a_death() -> None:
+    message = _invalid(
+        "You were recorded as dead while the clocks 3:49 remaining and "
+        "4:31 remaining were observed.",
+        ["E143", "E69"],
+    )
+    assert "reason=death_not_on_cited_evidence" in message
+    assert "unambiguous ownership of a death clock" in message
 
 
 def test_later_roster_clocks_in_a_death_sentence_stay_allowed() -> None:

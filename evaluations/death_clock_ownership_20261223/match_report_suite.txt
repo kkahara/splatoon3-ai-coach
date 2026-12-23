@@ -1,0 +1,15 @@
+........................................................sssssss......... [ 20%]
+........................................................................ [ 41%]
+.............s.......................................................... [ 62%]
+........................................................................ [ 83%]
+.........................................................                [100%]
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_timeline_temporal_regression.py:541: fr_1 stored artifacts are not in this tree
+SKIPPED [1] tests/test_timeline_temporal_regression.py:553: fr_2 stored artifacts are not in this tree
+SKIPPED [1] tests/test_timeline_temporal_regression.py:562: es_2 stored artifacts are not in this tree
+SKIPPED [1] tests/test_timeline_temporal_regression.py:574: H14 recurrence artifacts are not in this tree
+SKIPPED [1] tests/test_timeline_temporal_regression.py:592: match_D interval completion is not in this tree
+SKIPPED [1] tests/test_timeline_temporal_regression.py:601: H12 stored artifacts are not in this tree
+SKIPPED [1] tests/test_timeline_temporal_regression.py:617: H19 stored artifacts are not in this tree
+SKIPPED [1] tests/test_match_report_time.py:725: Mincemeat evaluation context is not in this tree
+337 passed, 8 skipped in 4.47s

@@ -9,6 +9,7 @@ wipeout, and other non-death evidence never establish a death.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Any
 
 from loguru import logger
@@ -26,26 +27,55 @@ _DEATH_CLAIM = re.compile(
     r"\b(?:deaths?|died|dead|eliminated|elimination)\b",
     re.I,
 )
+_DYING_AT_CLOCK = re.compile(
+    r"\bdying(?=\s+(?:at|around)\s+\d{1,2}:\d{2}\b)",
+    re.I,
+)
+_DYING_NEGATION_PREFIX = re.compile(
+    r"\b(?:avoid|without|prevent(?:ing)?|risk of|kept from)\s+$",
+    re.I,
+)
 _ATTACHED_CLOCK = re.compile(
     r"\b(?:at|around|with)\s+(\d{1,2}:\d{2})\b",
     re.I,
 )
+_ATTACHED_WITH = re.compile(r"\bwith\s+\d{1,2}:\d{2}\b", re.I)
 _LISTED_CLOCK = re.compile(
     r"(?:,|and)\s+(?:(?:at|around|with)\s+)?(\d{1,2}:\d{2})\b",
     re.I,
 )
 _FOLLOWED_BY = re.compile(r"\bfollowed(?:\s+\w+){0,2}\s+by\b", re.I)
 _WINDOW_STOP = re.compile(
-    r"\b(?:followed(?:\s+\w+){0,2}\s+by|roster|state|wipe|active again|"
-    r"deaths?|died|dead|eliminated|elimination)\b",
+    r"\b(?:followed(?:\s+\w+){0,2}\s+by|roster|state|wipeouts?|wipe|"
+    r"active again|deaths?|died|dead|eliminated|elimination)\b",
     re.I,
 )
 _RECOVERY_CUE = re.compile(
     r"\b(?:active again|becoming active|respawn(?:ed)?|recovery)\b",
     re.I,
 )
-_FROM_TO_INTERVAL = re.compile(
-    r"\bfrom\s+(\d{1,2}:\d{2})\s+to\s+(\d{1,2}:\d{2})\b",
+_NON_DEATH_OWNER = re.compile(
+    r"\b(?:wipeouts?|wipe|roster|state|control|active|respawn(?:ed)?|"
+    r"recovery|returned|return|alive|survived|surviving)\b",
+    re.I,
+)
+_ROSTER_COUNT = re.compile(
+    r"\b\d+\s*(?:v|vs\.?|versus|-versus-)\s*\d+\b",
+    re.I,
+)
+_NEXT_CLOCK = re.compile(r"\d{1,2}:\d{2}")
+_FROM_INTERVAL_START = re.compile(
+    r"\bfrom\s+(\d{1,2}:\d{2})(?:\s+remaining)?\s+(?:to|until|till)\b",
+    re.I,
+)
+_FROM_INTERVAL_END = re.compile(
+    r"\bfrom\s+\d{1,2}:\d{2}(?:\s+remaining)?\s+(?:to|until|till)\s+"
+    r"(?:(?:your|the|a)\s+)?(\d{1,2}:\d{2})\b",
+    re.I,
+)
+_UNTIL_SURVIVAL_CLOCK = re.compile(
+    r"\b(?:alive|survived|surviving|active)\b.{0,48}?\buntil\s+"
+    r"(?:(?:your|the|a)\s+)?(\d{1,2}:\d{2})\b",
     re.I,
 )
 _CLOCK_BEFORE_DEATH = re.compile(r"(\d{1,2}:\d{2})\s+$")
@@ -53,6 +83,22 @@ _ANAPHORIC_DEATH_PREFIX = re.compile(
     r"\b(?:the|that|this)\s+(?:same\s+)?$",
     re.I,
 )
+
+
+class _AmbiguousDeathClocks(Exception):
+    """Raised when a death-clock assertion has more than one unowned clock."""
+
+    def __init__(self, clocks: list[TimeExpression]) -> None:
+        self.clocks = clocks
+        super().__init__("ambiguous death-clock ownership")
+
+
+@dataclass(frozen=True)
+class _SentenceClockOwners:
+    """Clock ownership for one sentence after the four-step precedence."""
+
+    explicit: dict[int, list[TimeExpression]]
+    unowned: list[TimeExpression]
 
 
 def resolve_death_timestamp_tolerance_seconds(value: int | None = None) -> int:
@@ -100,9 +146,14 @@ def _check_sentence_deaths(
     clocks = [item for item in expressions if item.kind == "match_time"]
     if not clocks:
         return
+    deaths = _death_claim_matches(sentence)
+    owners = _sentence_clock_owners(sentence, clocks, deaths)
     established: list[TimeExpression] = []
-    for death in _DEATH_CLAIM.finditer(sentence):
-        bound = _clocks_for_death(sentence, death, clocks, established)
+    for death in deaths:
+        try:
+            bound = _clocks_for_death(sentence, death, established, owners)
+        except _AmbiguousDeathClocks as exc:
+            _reject_ambiguous_death_clocks(site, sentence, aliases, cited, context, exc)
         for clock in bound:
             matched = _death_claim_match(clock, pool, context, tolerance)
             if matched is not None:
@@ -132,28 +183,92 @@ def _check_sentence_deaths(
             )
 
 
+def _reject_ambiguous_death_clocks(
+    site: str,
+    sentence: str,
+    aliases: list[str],
+    cited: list[EvidenceRef],
+    context: MatchCoachingContext,
+    exc: _AmbiguousDeathClocks,
+) -> None:
+    clock = exc.clocks[0]
+    raise PlayerTimeValidationError(
+        statement=site,
+        sentence=sentence,
+        temporal_expression=clock.token,
+        cited_aliases=aliases,
+        expected_evidence=(
+            "unambiguous ownership of a death clock; "
+            "multiple unowned clocks cannot be assigned by proximity"
+        ),
+        actual_evidence=_death_actual(cited, context),
+        reason="death_not_on_cited_evidence",
+    ) from exc
+
+
+def _death_claim_matches(sentence: str) -> list[re.Match[str]]:
+    found = list(_DEATH_CLAIM.finditer(sentence))
+    found.extend(
+        match
+        for match in _DYING_AT_CLOCK.finditer(sentence)
+        if not _dying_is_negated(sentence, match)
+    )
+    found.sort(key=lambda match: match.start())
+    return found
+
+
+def _dying_is_negated(sentence: str, dying: re.Match[str]) -> bool:
+    return bool(_DYING_NEGATION_PREFIX.search(sentence[: dying.start()]))
+
+
 def _clocks_for_death(
     sentence: str,
     death: re.Match[str],
-    clocks: list[TimeExpression],
     established: list[TimeExpression],
+    owners: _SentenceClockOwners,
+) -> list[TimeExpression]:
+    explicit = owners.explicit.get(death.start(), [])
+    if explicit:
+        return explicit
+    if established and _death_refers_to_established_event(sentence, death):
+        return []
+    if not owners.unowned:
+        return []
+    if len(owners.unowned) > 1:
+        raise _AmbiguousDeathClocks(owners.unowned)
+    nearest = owners.unowned[0]
+    if _clock_belongs_elsewhere(sentence, death, nearest):
+        return []
+    return [nearest]
+
+
+def _sentence_clock_owners(
+    sentence: str,
+    clocks: list[TimeExpression],
+    deaths: list[re.Match[str]],
+) -> _SentenceClockOwners:
+    explicit: dict[int, list[TimeExpression]] = {}
+    claimed: set[int] = set()
+    for death in deaths:
+        bound = _explicit_death_clocks(sentence, death, clocks)
+        explicit[death.start()] = bound
+        claimed.update(clock.start for clock in bound)
+    interval = _interval_owned_starts(sentence, clocks, claimed)
+    non_death = _non_death_owned_starts(sentence, clocks, claimed | interval)
+    owned = claimed | interval | non_death
+    unowned = [clock for clock in clocks if clock.start not in owned]
+    return _SentenceClockOwners(explicit=explicit, unowned=unowned)
+
+
+def _explicit_death_clocks(
+    sentence: str,
+    death: re.Match[str],
+    clocks: list[TimeExpression],
 ) -> list[TimeExpression]:
     preceding = _clock_immediately_before_death(sentence, death, clocks)
     if preceding is not None:
         return [preceding]
-    listed = _listed_death_clocks(sentence, death, clocks)
-    if listed:
-        return listed
-    if established and _death_refers_to_established_event(sentence, death):
-        return []
-    nearest = _nearest_clock(
-        death.start(),
-        death.end(),
-        _clocks_outside_from_to_intervals(sentence, clocks),
-    )
-    if nearest is None or _clock_belongs_elsewhere(sentence, death, nearest):
-        return []
-    return [nearest]
+    return _listed_death_clocks(sentence, death, clocks)
 
 
 def _clock_immediately_before_death(
@@ -184,24 +299,129 @@ def _listed_death_clocks(
     attached = _ATTACHED_CLOCK.search(window)
     if attached is None:
         return []
+    if _with_clock_belongs_elsewhere(sentence, death, attached, clocks):
+        return []
     tokens = [attached.group(1)]
     tokens.extend(match.group(1) for match in _LISTED_CLOCK.finditer(window))
     by_display = {item.display or item.token: item for item in clocks}
     return [by_display[token] for token in tokens if token in by_display]
 
 
-def _clocks_outside_from_to_intervals(
+def _with_clock_belongs_elsewhere(
+    sentence: str,
+    death: re.Match[str],
+    attached: re.Match[str],
+    clocks: list[TimeExpression],
+) -> bool:
+    if _ATTACHED_WITH.search(attached.group(0)) is None:
+        return False
+    clock = _clock_for_token(clocks, attached.group(1), death.end() + attached.start(1))
+    if clock is None:
+        return False
+    between = sentence[death.end() : clock.start]
+    return bool(_NON_DEATH_OWNER.search(between) or _FOLLOWED_BY.search(between))
+
+
+def _interval_owned_starts(
     sentence: str,
     clocks: list[TimeExpression],
-) -> list[TimeExpression]:
-    interval_tokens = {
-        token
-        for match in _FROM_TO_INTERVAL.finditer(sentence)
-        for token in match.groups()
-    }
-    return [
-        clock for clock in clocks if (clock.display or clock.token) not in interval_tokens
-    ]
+    claimed: set[int],
+) -> set[int]:
+    owned: set[int] = set()
+    for match in _FROM_INTERVAL_START.finditer(sentence):
+        _own_interval_clock(clocks, match.group(1), match.start(1), claimed, owned)
+    for match in _FROM_INTERVAL_END.finditer(sentence):
+        _own_interval_clock(clocks, match.group(1), match.start(1), claimed, owned)
+    for match in _UNTIL_SURVIVAL_CLOCK.finditer(sentence):
+        _own_interval_clock(clocks, match.group(1), match.start(1), claimed, owned)
+    return owned
+
+
+def _own_interval_clock(
+    clocks: list[TimeExpression],
+    token: str,
+    index: int,
+    claimed: set[int],
+    owned: set[int],
+) -> None:
+    clock = _clock_for_token(clocks, token, index)
+    if clock is None or clock.start in claimed:
+        return
+    owned.add(clock.start)
+
+
+def _non_death_owned_starts(
+    sentence: str,
+    clocks: list[TimeExpression],
+    claimed: set[int],
+) -> set[int]:
+    owned: set[int] = set()
+    for clock in clocks:
+        if clock.start in claimed:
+            continue
+        if _clock_owned_by_non_death(sentence, clock):
+            owned.add(clock.start)
+    return owned
+
+
+def _clock_owned_by_non_death(sentence: str, clock: TimeExpression) -> bool:
+    if _death_follows_clock(sentence, clock):
+        return False
+    if _nearest_left_owner_is_non_death(sentence, clock):
+        return True
+    if _roster_count_near_clock(sentence, clock):
+        return True
+    return _right_owner_is_non_death(sentence, clock)
+
+
+def _death_follows_clock(sentence: str, clock: TimeExpression) -> bool:
+    right = sentence[clock.end :]
+    next_clock = _NEXT_CLOCK.search(right)
+    window = right if next_clock is None else right[: next_clock.start()]
+    return bool(_DEATH_CLAIM.search(window))
+
+
+def _roster_count_near_clock(sentence: str, clock: TimeExpression) -> bool:
+    left = sentence[max(0, clock.start - 24) : clock.start]
+    right = sentence[clock.end : clock.end + 24]
+    return bool(_ROSTER_COUNT.search(left) or _ROSTER_COUNT.search(right))
+
+
+def _right_owner_is_non_death(sentence: str, clock: TimeExpression) -> bool:
+    right = sentence[clock.end : clock.end + 40]
+    owner = _NON_DEATH_OWNER.search(right)
+    if owner is None:
+        return False
+    death = _DEATH_CLAIM.search(right)
+    return death is None or owner.start() < death.start()
+
+
+def _nearest_left_owner_is_non_death(sentence: str, clock: TimeExpression) -> bool:
+    nearest_end = -1
+    non_death = False
+    for match in _DEATH_CLAIM.finditer(sentence[: clock.start]):
+        if match.end() > nearest_end:
+            nearest_end = match.end()
+            non_death = False
+    for match in _NON_DEATH_OWNER.finditer(sentence[: clock.start]):
+        if match.end() > nearest_end:
+            nearest_end = match.end()
+            non_death = True
+    return non_death
+
+
+def _clock_for_token(
+    clocks: list[TimeExpression],
+    token: str,
+    index: int,
+) -> TimeExpression | None:
+    for clock in clocks:
+        if (clock.display or clock.token) == token and clock.start == index:
+            return clock
+    for clock in clocks:
+        if (clock.display or clock.token) == token:
+            return clock
+    return None
 
 
 def _death_window(sentence: str, start: int) -> str:
@@ -217,25 +437,11 @@ def _clock_belongs_elsewhere(
 ) -> bool:
     left, right = sorted((death.end(), clock.start))
     between = sentence[left:right]
-    return bool(_RECOVERY_CUE.search(between) or _FOLLOWED_BY.search(between))
-
-
-def _nearest_clock(
-    start: int,
-    end: int,
-    clocks: list[TimeExpression],
-) -> TimeExpression | None:
-    if not clocks:
-        return None
-    return min(clocks, key=lambda item: _span_distance(start, end, item.start, item.end))
-
-
-def _span_distance(a0: int, a1: int, b0: int, b1: int) -> int:
-    if a1 < b0:
-        return b0 - a1
-    if b1 < a0:
-        return a0 - b1
-    return 0
+    return bool(
+        _RECOVERY_CUE.search(between)
+        or _FOLLOWED_BY.search(between)
+        or _NON_DEATH_OWNER.search(between)
+    )
 
 
 def death_matches_claim(

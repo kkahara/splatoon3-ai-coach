@@ -1,0 +1,13 @@
+historical_replay
+Y2.report.sha256=559f820d46b4f415fa5260ef59d5f713c94cb6281aec9d6500f0ece8db04f70e
+Y2.context.sha256=2148fa26ba545bb5666a2846fe14a236802193a992330e48ca25515ec94f424b
+Y2: PASS
+FAZ.report.sha256=2c14ea2ecb996e69c7eaf051fe693a1e6fca2de132be2a2dc5de32d8a7fa49d6
+FAZ.context.sha256=8a6430051f2e128e6507c5b249ff2b399ee8065b914fb46a26c6c276086cfaa9
+FAZ: PASS
+D62.report.sha256=5cd222eab818e98ee2fcd8fb1170ba483aef23380400d7c87bc395fb497323a5
+D62.context.sha256=4ab1ab4b3f2a77e2ea5e58297c6f9be77d02d2771f8e43428afa7e294bfe5693
+D62: REJECT
+  statement=improvement_opportunity[0]
+  temporal_expression=3:31
+  reason=death_not_on_cited_evidence
