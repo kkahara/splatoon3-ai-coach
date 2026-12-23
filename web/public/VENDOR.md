@@ -14,7 +14,7 @@ kkahara/splatoon3-ai-coach e80c50bcb446c93a930c30cf383a5c145673091c
 path web/public/
 ```
 
-The files in this directory, except `VENDOR.md`, were exported with:
+The files in this directory, except `VENDOR.md` and `VENDOR_MANIFEST.sha256`, were exported with:
 
 ```bash
 git archive 2b8e847b243ec610a72c3a2fc1b530f0dd5c1ab5
