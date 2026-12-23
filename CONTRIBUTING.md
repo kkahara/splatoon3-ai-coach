@@ -35,7 +35,7 @@ anything or filing a vulnerability report.
 | Starter | Why it is bounded |
 |---------|-------------------|
 | Add a tiny synthetic-frame detector unit test under `tests/` (NumPy/OpenCV drawing, no private footage) | Exercises vision without secrets |
-| Add a frontend contract/fixture check in `web/public` for one API shape the UI already renders | Keeps UI/API paired; run `npm test` in that folder |
+| Add a frontend contract/fixture check in the vendored `web/public` copy for one API shape the UI already renders | Keeps UI/API paired; public UI source of truth is `kkahara/s3-coach-public-frontend` |
 | Extend an existing detector test with one more synthetic edge case (missing cue stays unavailable) | Touches evidence rules without scenario freezes |
 
 Ask maintainers before large refactors (`C2` service split, fusion rewrites).
@@ -70,7 +70,8 @@ unavailable.
 | Config option | `config/models.py` | `configs/default.yaml` |
 | Developer script | `tools/<calibration\|diagnostics\|reports>/` | `tools/README.md` |
 | Research experiment | `tools/studies/` | Not maintained; do not import from product code |
-| Web frontend | `web/public/` or `web/vmv/` (React + Vite) | `npm install && npm run build` in that folder |
+| Public web frontend | `kkahara/s3-coach-public-frontend`; `web/public/` is a pin | Vendor a new frontend SHA with `tools/diagnostics/vendor_public_frontend.py` |
+| VMV frontend | `web/vmv/` (React + Vite) | `npm install && npm run build` in that folder |
 
 ## Code style
 
