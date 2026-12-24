@@ -520,6 +520,7 @@ def test_cli_no_local_diagnostics_writes_no_store(
         "splatoon3_ai_coach.cli.coach_match.default_local_diagnostic_root",
         lambda: root,
     )
+    monkeypatch.delenv("S3_COACH_DIAGNOSTIC_ROOT", raising=False)
     result = CliRunner().invoke(
         app,
         ["coach-match", str(directory), "--call-llm", "--no-local-diagnostics"],
@@ -528,6 +529,42 @@ def test_cli_no_local_diagnostics_writes_no_store(
     assert len(provider.calls) == 1
     assert not (directory / "coach_match" / "report.json").exists()
     assert not root.exists()
+
+
+def test_cli_no_local_diagnostics_uses_configured_protected_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    directory = _analysis(tmp_path)
+    root = tmp_path / "qa-diagnostics"
+    provider = _Stub(result="not json")
+
+    def fake_provider(**_kwargs: object) -> tuple[object, str, str]:
+        return provider, "stub-model", "openai"
+
+    monkeypatch.setattr(
+        "splatoon3_ai_coach.cli.coach_match.resolve_match_provider",
+        fake_provider,
+    )
+    monkeypatch.setenv("S3_COACH_DIAGNOSTIC_ROOT", str(root))
+    result = CliRunner().invoke(
+        app,
+        ["coach-match", str(directory), "--call-llm", "--no-local-diagnostics"],
+    )
+    assert result.exit_code == 0, result.stdout
+    assert len(provider.calls) == 1
+    assert not (directory / "coach_match" / "report.json").exists()
+    raws = list(root.glob("*.raw.txt"))
+    sidecars = list(root.glob("*.sidecar.json"))
+    summaries = list(root.glob("*.summary.json"))
+    assert len(raws) == 1
+    assert len(sidecars) == 1
+    assert len(summaries) == 1
+    sidecar = json.loads(sidecars[0].read_text(encoding="utf-8"))
+    assert sidecar["outcome"] == "report_invalid"
+    assert sidecar["validation_reason_code"] == "not_json"
+    assert "not json" in raws[0].read_text(encoding="utf-8")
+    assert oct(root.stat().st_mode & 0o777) == "0o700"
+    assert oct(raws[0].stat().st_mode & 0o777) == "0o600"
 
 
 def test_defaults_and_production_config_are_unchanged() -> None:

@@ -16,6 +16,7 @@ from splatoon3_ai_coach.coach.match_shadow import (
 )
 from splatoon3_ai_coach.config import load_config
 from splatoon3_ai_coach.config.paths import (
+    configured_diagnostic_root,
     default_local_diagnostic_root,
     resolve_config_path,
 )
@@ -98,7 +99,10 @@ def coach_match(
     local_diagnostics: bool = typer.Option(
         True,
         "--local-diagnostics/--no-local-diagnostics",
-        help="Keep Mac-local invalid-report diagnostics. Public-site runs disable this.",
+        help=(
+            "Keep Mac-local invalid-report diagnostics. Public-site runs disable "
+            "this unless S3_COACH_DIAGNOSTIC_ROOT names a protected store."
+        ),
     ),
 ) -> None:
     """Write coach_match/context.json. Call the provider only with --call-llm."""
@@ -116,9 +120,7 @@ def coach_match(
                 cursor_model=cursor_model,
                 openai_model=openai_model,
             )
-        diagnostic_root = (
-            default_local_diagnostic_root() if local_diagnostics else None
-        )
+        diagnostic_root = _diagnostic_root(local_diagnostics)
         record = run_coach_match(
             analysis_dir,
             call_llm=call_llm,
@@ -149,3 +151,14 @@ def coach_match(
     console.print(
         f"[bold]Execution[/bold] {record.outcome} calls={record.call_count} in {out_dir}"
     )
+
+
+def _diagnostic_root(local_diagnostics: bool) -> Path | None:
+    """Return the diagnostic store for this CLI invocation.
+
+    ``--no-local-diagnostics`` still writes when a protected root is configured.
+    Public-site production leaves that root unset, so those runs store nothing.
+    """
+    if local_diagnostics:
+        return default_local_diagnostic_root()
+    return configured_diagnostic_root()
