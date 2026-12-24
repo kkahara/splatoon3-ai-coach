@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from loguru import logger
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from splatoon3_ai_coach.analysis.timeline.build import (
     TimelineBuildError,
@@ -46,6 +46,7 @@ from splatoon3_ai_coach.coach.match_diagnostics import (
     classify_validation_error,
     cleanup_diagnostics_best_effort,
     persist_invalid_report_best_effort,
+    persist_partial_report_best_effort,
     sanitized_validation_log,
 )
 from splatoon3_ai_coach.coach.match_payload import (
@@ -54,8 +55,9 @@ from splatoon3_ai_coach.coach.match_payload import (
     serialize_coach_payload,
 )
 from splatoon3_ai_coach.coach.match_report import (
+    MatchReportClaimRejection,
     MatchReportValidationError,
-    validate_match_coaching_report,
+    validate_match_coaching_report_for_publication,
 )
 from splatoon3_ai_coach.coach.match_timeline import (
     TIMELINE_FILENAME,
@@ -75,6 +77,7 @@ EXECUTION_FILENAME = "execution.json"
 
 MatchOutcome = Literal[
     "success",
+    "report_partial",
     "provider_error",
     "report_invalid",
     "prompt_version_mismatch",
@@ -100,6 +103,28 @@ class MatchExecutionRecord(BaseModel):
     timeline_sha256: str | None = None
     response_model: str | None = None
     token_usage: dict[str, int] | None = None
+    accepted_claim_count: int | None = None
+    rejected_claim_count: int | None = None
+    report_sha256: str | None = None
+    diagnostic_capture_id: str | None = None
+
+    @model_validator(mode="after")
+    def _partial_metadata_is_complete(self) -> MatchExecutionRecord:
+        if self.outcome != "report_partial":
+            return self
+        if (
+            self.accepted_claim_count is None
+            or self.accepted_claim_count <= 0
+            or self.rejected_claim_count is None
+            or self.rejected_claim_count <= 0
+            or self.report_sha256 is None
+        ):
+            raise ValueError("report_partial requires normalized claim metadata")
+        if len(self.report_sha256) != 64 or any(
+            char not in "0123456789abcdef" for char in self.report_sha256
+        ):
+            raise ValueError("report_partial report_sha256 must be lowercase SHA-256")
+        return self
 
 
 def run_coach_match(
@@ -380,21 +405,66 @@ def _accept_or_keep(
         val_context, alias_durations, alias_end_clocks = (
             build_timeline_validation_context(timeline, context)
         )
+    validation = validate_match_coaching_report_for_publication(
+        raw,
+        val_context,
+        alias_durations=alias_durations,
+        alias_end_clocks=alias_end_clocks,
+        death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
+    )
+    outcome: MatchOutcome = validation.outcome
     rejection = None
-    try:
-        validate_match_coaching_report(
-            raw,
-            val_context,
-            alias_durations=alias_durations,
-            alias_end_clocks=alias_end_clocks,
-            death_timestamp_tolerance_seconds=death_timestamp_tolerance_seconds,
-        )
-    except MatchReportValidationError as exc:
-        rejection = _log_invalid_report(exc)
-        outcome: MatchOutcome = "report_invalid"
+    partial_rejections: list[DiagnosticRejection] = []
+    diagnostic_capture_id = None
+    report_bytes = None
+    if outcome == "report_invalid":
+        assert validation.fatal_error is not None
+        rejection = _log_invalid_report(validation.fatal_error)
+        if rejection is not None:
+            diagnostic_capture_id = persist_invalid_report_best_effort(
+                diagnostic_root,
+                analysis_dir=analysis_dir or out_dir.parent,
+                raw=raw,
+                analysis_id=context.analysis_id,
+                payload_format=payload_format,
+                prompt_version=(
+                    context.prompt_version if prompt_version is None else prompt_version
+                ),
+                prompt_hashes=hashes,
+                provider=provider_name,
+                model=label,
+                rejection=rejection,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
     else:
-        _replace(out_dir / REPORT_FILENAME, raw.encode("utf-8"))
-        outcome = "success"
+        assert validation.report is not None
+        report_bytes = (
+            raw.encode("utf-8")
+            if outcome == "success"
+            else _serialized_report_bytes(validation.report)
+        )
+        _replace(out_dir / REPORT_FILENAME, report_bytes)
+        if outcome == "report_partial":
+            partial_rejections = _log_partial_rejections(validation.rejections)
+            diagnostic_capture_id = persist_partial_report_best_effort(
+                diagnostic_root,
+                analysis_dir=analysis_dir or out_dir.parent,
+                raw=raw,
+                analysis_id=context.analysis_id,
+                payload_format=payload_format,
+                prompt_version=(
+                    context.prompt_version if prompt_version is None else prompt_version
+                ),
+                prompt_hashes=hashes,
+                provider=provider_name,
+                model=label,
+                rejections=partial_rejections,
+                accepted_claim_count=validation.accepted_claim_count,
+                report_sha256=hashlib.sha256(report_bytes).hexdigest(),
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
     record = _commit(
         out_dir,
         _record(
@@ -411,25 +481,16 @@ def _accept_or_keep(
             timeline_sha256=timeline_sha256,
             response_model=response_model,
             token_usage=token_usage,
+            accepted_claim_count=validation.accepted_claim_count,
+            rejected_claim_count=len(validation.rejections),
+            report_sha256=(
+                None
+                if report_bytes is None
+                else hashlib.sha256(report_bytes).hexdigest()
+            ),
+            diagnostic_capture_id=diagnostic_capture_id,
         ),
     )
-    if outcome == "report_invalid" and rejection is not None:
-        persist_invalid_report_best_effort(
-            diagnostic_root,
-            analysis_dir=analysis_dir or out_dir.parent,
-            raw=raw,
-            analysis_id=context.analysis_id,
-            payload_format=payload_format,
-            prompt_version=(
-                context.prompt_version if prompt_version is None else prompt_version
-            ),
-            prompt_hashes=hashes,
-            provider=provider_name,
-            model=label,
-            rejection=rejection,
-            system_prompt=system_prompt,
-            user_prompt=user_prompt,
-        )
     return record
 
 
@@ -444,6 +505,44 @@ def _log_invalid_report(
         return None
     logger.warning("{}", sanitized_validation_log(rejection))
     return rejection
+
+
+def _log_partial_rejections(
+    rejections: tuple[MatchReportClaimRejection, ...],
+) -> list[DiagnosticRejection]:
+    """Log every withheld claim without emitting its player-facing prose."""
+    diagnostics: list[DiagnosticRejection] = []
+    for rejection in rejections:
+        try:
+            diagnostic = classify_validation_error(rejection.error)
+        except DiagnosticStoreError:
+            logger.warning(
+                "match report partial rejection: reason=unmapped_validation_reason; "
+                "statement={}; sentence_index={}",
+                rejection.statement_site,
+                rejection.sentence_index,
+            )
+            continue
+        diagnostic = diagnostic.model_copy(
+            update={
+                "statement_site": rejection.statement_site,
+                "sentence_index": rejection.sentence_index,
+            }
+        )
+        logger.warning(
+            "{}; sentence_index={}",
+            sanitized_validation_log(diagnostic).replace(
+                "match report invalid", "match report partial rejection"
+            ),
+            rejection.sentence_index,
+        )
+        diagnostics.append(diagnostic)
+    return diagnostics
+
+
+def _serialized_report_bytes(report) -> bytes:
+    """Canonical bytes for a normalized partial report."""
+    return (report.model_dump_json(indent=2) + "\n").encode("utf-8")
 
 
 def _provider_response_metadata(
@@ -487,6 +586,10 @@ def _record(
     timeline_sha256: str | None = None,
     response_model: str | None = None,
     token_usage: dict[str, int] | None = None,
+    accepted_claim_count: int | None = None,
+    rejected_claim_count: int | None = None,
+    report_sha256: str | None = None,
+    diagnostic_capture_id: str | None = None,
 ) -> MatchExecutionRecord:
     return MatchExecutionRecord(
         prompt_version=prompt_version,
@@ -502,6 +605,10 @@ def _record(
         timeline_sha256=timeline_sha256,
         response_model=response_model,
         token_usage=token_usage,
+        accepted_claim_count=accepted_claim_count,
+        rejected_claim_count=rejected_claim_count,
+        report_sha256=report_sha256,
+        diagnostic_capture_id=diagnostic_capture_id,
     )
 
 

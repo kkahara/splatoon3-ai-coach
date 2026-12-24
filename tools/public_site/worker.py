@@ -6,6 +6,7 @@ This worker is not ``vmv_site.jobs.JobRunner``. A submission found in
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
@@ -1138,10 +1139,11 @@ class PublicWorker:
 
 
 def _match_execution_diagnostic(analysis: Path) -> Diagnostic | None:
-    """Return why this coach-match call is not a success, or None when it is.
+    """Return why this coach-match call is not publishable, or None when it is.
 
-    Success requires a parsed execution record with ``outcome`` ``success`` and
-    ``call_count`` 1, plus ``report.json``. A leftover report is not enough.
+    A full success or partial report requires one call and ``report.json``. A
+    partial report additionally carries the normalized-report and claim-count
+    metadata that proves it is not a stale or malformed leftover artifact.
     """
     directory = analysis / COACH_MATCH_DIRNAME
     execution_path = directory / EXECUTION_FILENAME
@@ -1156,6 +1158,20 @@ def _match_execution_diagnostic(analysis: Path) -> Diagnostic | None:
         return Diagnostic.MISSING_ARTIFACT
     if record.outcome == "success" and record.call_count == 1:
         return None
+    if (
+        record.outcome == "report_partial"
+        and record.call_count == 1
+        and record.accepted_claim_count is not None
+        and record.accepted_claim_count > 0
+        and record.rejected_claim_count is not None
+        and record.rejected_claim_count > 0
+        and record.report_sha256 is not None
+    ):
+        try:
+            actual_sha256 = hashlib.sha256(report_path.read_bytes()).hexdigest()
+        except OSError:
+            return Diagnostic.MISSING_ARTIFACT
+        return None if actual_sha256 == record.report_sha256 else Diagnostic.UNKNOWN
     return Diagnostic.UNKNOWN
 
 

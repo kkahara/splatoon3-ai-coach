@@ -302,7 +302,7 @@ def test_two_cited_deaths_still_require_unambiguous_clock_ownership() -> None:
     )
     assert "statement=key_moments[0]" in message
     assert "temporal_expression=1:19" in message
-    assert "reason=death_not_on_cited_evidence" in message
+    assert "reason=ambiguous_death_clock_ownership" in message
     assert "unambiguous ownership of a death clock" in message
 
     remaining_death = _invalid(

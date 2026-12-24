@@ -202,7 +202,7 @@ def _reject_ambiguous_death_clocks(
             "multiple unowned clocks cannot be assigned by proximity"
         ),
         actual_evidence=_death_actual(cited, context),
-        reason="death_not_on_cited_evidence",
+        reason="ambiguous_death_clock_ownership",
     ) from exc
 
 

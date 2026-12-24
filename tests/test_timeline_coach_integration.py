@@ -341,10 +341,10 @@ def test_timeline_v1_rejects_unsupported_duration_without_retry(
         game_clock_max_lookup_gap_seconds=2.0,
         payload_format="timeline_v1",
     )
-    assert rec.outcome == "report_invalid"
+    assert rec.outcome == "report_partial"
     assert rec.call_count == 1
     assert len(provider.calls) == 1
-    assert not (d / "coach_match" / REPORT_FILENAME).exists()
+    assert (d / "coach_match" / REPORT_FILENAME).exists()
 
 
 def test_execution_record_captures_response_model_and_token_usage(

@@ -14,9 +14,14 @@ from public_site.match_localize import (
     localize_public_match_report,
     match_cache_path,
 )
+from public_site.match_report_public import project_public_match_report
 from public_site.models import PublicMatchReport, PublicMatchReportItem
 
 from splatoon3_ai_coach.coach.localization_ja import rules_identity
+from splatoon3_ai_coach.coach.match_context import EvidenceRef, MatchCoachingContext
+from splatoon3_ai_coach.coach.match_report import (
+    validate_match_coaching_report_for_publication,
+)
 
 
 class _Translator:
@@ -77,6 +82,56 @@ def test_english_is_returned_unchanged_without_translation(tmp_path: Path) -> No
     assert localize_public_match_report(english, "en", tmp_path, translator) is english
     assert translator.calls == []
     assert not match_cache_path(tmp_path).exists()
+
+
+def test_rejected_claims_never_reach_localization(tmp_path: Path) -> None:
+    rejected = "Do not translate this unsupported claim."
+    context = MatchCoachingContext(
+        analysis_id="localization-partial",
+        battle_mode_id="rainmaker",
+        stage_id="stage-a",
+        game_flow_sha256="abc",
+        match={},
+        evidence=[
+            EvidenceRef(
+                alias="E1",
+                source="segment",
+                track="player_lifecycle",
+                event_keys=["event:E1"],
+            )
+        ],
+    )
+    raw = json.dumps(
+        {
+            "report_schema_version": "m4d-1",
+            "match_summary": "Keep the supported claim.",
+            "key_moments": [
+                {
+                    "text": rejected,
+                    "role": "observation",
+                    "evidence_aliases": ["E9"],
+                }
+            ],
+            "strengths": [],
+            "improvement_opportunity": None,
+            "supporting_evidence": ["E1"],
+            "next_match_advice": [],
+            "knowledge_ids": [],
+            "knowledge_grounding": "none",
+            "limitations": [],
+            "lens": "holistic",
+        }
+    )
+
+    normalized = validate_match_coaching_report_for_publication(raw, context)
+
+    assert normalized.outcome == "report_partial"
+    assert normalized.report is not None
+    english = project_public_match_report(normalized.report, "en")
+    translator = _Translator()
+    localized = localize_public_match_report(english, "ja", tmp_path, translator)
+    assert rejected not in translator.calls
+    assert rejected not in localized.model_dump_json()
 
 
 def test_japanese_view_translates_and_reuses_the_sidecar(tmp_path: Path) -> None:

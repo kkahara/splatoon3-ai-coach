@@ -18,6 +18,7 @@ from splatoon3_ai_coach.coach.match_report import (
     REPORT_SCHEMA_VERSION,
     MatchReportValidationError,
     validate_match_coaching_report,
+    validate_match_coaching_report_for_publication,
 )
 
 
@@ -240,6 +241,42 @@ def test_unknown_alias_is_rejected(field: str, value: object) -> None:
 
     with pytest.raises(MatchReportValidationError, match="unknown alias"):
         _validate(payload)
+
+
+def test_unknown_item_alias_is_withheld_without_rejecting_supported_claims() -> None:
+    payload = _payload()
+    payload["strengths"] = [_item("observation", ["E9"], "Unsupported strength.")]
+
+    result = validate_match_coaching_report_for_publication(
+        json.dumps(payload), _context()
+    )
+
+    assert result.outcome == "report_partial"
+    assert result.report is not None
+    assert [item.text for item in result.report.key_moments] == ["A supported moment."]
+    assert result.report.strengths == []
+    assert len(result.rejections) == 1
+    assert result.rejections[0].statement_site == "strengths[0]"
+
+
+def test_all_unsupported_narrative_claims_remain_rejected() -> None:
+    payload = _payload()
+    payload["match_summary"] = "At 1:42, the match changed."
+    payload["key_moments"] = [
+        _item("observation", ["E1"], "At 1:42, the player lost control.")
+    ]
+    payload["strengths"] = []
+    payload["improvement_opportunity"] = None
+    payload["next_match_advice"] = []
+
+    result = validate_match_coaching_report_for_publication(
+        json.dumps(payload), _context()
+    )
+
+    assert result.outcome == "report_invalid"
+    assert result.report is None
+    assert result.fatal_error is not None
+    assert "no supported player-facing claims" in str(result.fatal_error)
 
 
 def test_unknown_knowledge_id_is_rejected() -> None:

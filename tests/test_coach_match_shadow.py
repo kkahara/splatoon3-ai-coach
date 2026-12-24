@@ -442,6 +442,39 @@ def test_prose_around_json_is_not_a_report(tmp_path: Path) -> None:
     assert not (directory / "coach_match" / "report.json").exists()
 
 
+def test_partial_report_withholds_invalid_sentence_and_keeps_one_call(
+    tmp_path: Path,
+) -> None:
+    directory = _analysis(tmp_path)
+    payload = json.loads(_report())
+    payload["key_moments"][0]["text"] = (
+        "The life state was alive. The state changed at 4:02."
+    )
+    root = tmp_path / "diagnostics"
+    provider = _Stub(result=json.dumps(payload))
+
+    record = run_coach_match(
+        directory,
+        call_llm=True,
+        provider=provider,
+        model="stub-model",
+        diagnostic_root=root,
+    )
+
+    assert record.outcome == "report_partial"
+    assert record.call_count == 1
+    assert record.accepted_claim_count is not None
+    assert record.rejected_claim_count == 1
+    assert record.report_sha256 is not None
+    assert len(provider.calls) == 1
+    stored = json.loads(
+        (directory / "coach_match" / "report.json").read_text(encoding="utf-8")
+    )
+    assert stored["key_moments"][0]["text"] == "The life state was alive."
+    sidecar = next(root.glob("*.sidecar.json"))
+    assert json.loads(sidecar.read_text(encoding="utf-8"))["outcome"] == "report_partial"
+
+
 @pytest.mark.parametrize(
     "raw",
     [

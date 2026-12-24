@@ -18,6 +18,7 @@ from splatoon3_ai_coach.coach.match_report import (
     REPORT_SCHEMA_VERSION,
     MatchReportValidationError,
     validate_match_coaching_report,
+    validate_match_coaching_report_for_publication,
 )
 from splatoon3_ai_coach.coach.match_report_time import extract_time_expressions
 
@@ -169,6 +170,28 @@ def test_cited_hud_display_is_accepted() -> None:
         _hud_pair(),
     )
     assert report.key_moments[0].text.startswith("With 2:08 remaining")
+
+
+def test_partial_validation_withholds_only_the_unsupported_sentence() -> None:
+    result = validate_match_coaching_report_for_publication(
+        json.dumps(
+            _payload(
+                "With 2:08 remaining, the player lost control. "
+                "At 1:42, the player recovered.",
+                ["E77"],
+            )
+        ),
+        _hud_pair(),
+    )
+
+    assert result.outcome == "report_partial"
+    assert result.report is not None
+    assert result.report.key_moments[0].text == (
+        "With 2:08 remaining, the player lost control."
+    )
+    assert len(result.rejections) == 1
+    assert result.rejections[0].statement_site == "key_moments[0]"
+    assert result.rejections[0].sentence_index == 1
 
 
 def test_multi_alias_sentence_needs_one_cited_clock() -> None:

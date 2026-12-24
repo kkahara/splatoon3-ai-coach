@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from public_site.match_report_public import project_public_match_report
+from public_site.match_report_public import (
+    apply_match_report_quality,
+    project_public_match_report,
+)
 
 from splatoon3_ai_coach.coach.match_report import MatchCoachingReport, MatchReportItem
 
@@ -65,3 +68,29 @@ def test_project_public_match_report_withholds_aliases_and_maps_limits() -> None
     # Durable internal report stays untouched for audit.
     assert internal.match_summary == "Hold after E20."
     assert internal.key_moments[1].evidence_aliases == ["E298"]
+
+
+def test_partial_report_notice_is_deterministic_presentation_chrome() -> None:
+    report = project_public_match_report(
+        MatchCoachingReport(
+            report_schema_version="m4d-1",
+            match_summary="Supported summary.",
+            key_moments=[],
+            strengths=[],
+            improvement_opportunity=None,
+            supporting_evidence=[],
+            next_match_advice=[],
+            knowledge_ids=[],
+            knowledge_grounding="none",
+            limitations=[],
+            lens="holistic",
+        ),
+        "en",
+    )
+
+    partial = apply_match_report_quality(report, "partial", "ja")
+
+    assert partial.report_quality == "partial"
+    assert partial.partial_notice == (
+        "根拠を確認できない記述は、このレポートを公開する前に除外されました。"
+    )

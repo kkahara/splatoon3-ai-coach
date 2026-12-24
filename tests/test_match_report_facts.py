@@ -402,7 +402,7 @@ def test_ambiguous_unowned_clocks_are_not_assigned_to_a_death() -> None:
         "4:31 remaining were observed.",
         ["E143", "E69"],
     )
-    assert "reason=death_not_on_cited_evidence" in message
+    assert "reason=ambiguous_death_clock_ownership" in message
     assert "unambiguous ownership of a death clock" in message
 
 

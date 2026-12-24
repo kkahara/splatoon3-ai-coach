@@ -7,6 +7,7 @@ never used for seeking.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import subprocess
@@ -48,6 +49,7 @@ class MatchMediaIndex(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     kind: str = MATCH_MEDIA_KIND
+    report_sha256: str | None = None
     entries: list[MatchMediaEntry] = Field(default_factory=list)
 
 
@@ -99,7 +101,7 @@ def build_match_media_index(
                 aliases_used=aliases,
             )
         )
-    return MatchMediaIndex(entries=entries)
+    return MatchMediaIndex(report_sha256=_report_sha256(report), entries=entries)
 
 
 def write_match_media_index(analysis_dir: Path, index: MatchMediaIndex) -> Path:
@@ -168,7 +170,10 @@ def extract_match_media(
 ) -> MatchMediaIndex:
     """Build the index (if needed) and extract missing stills/clips."""
     index = load_match_media_index(analysis_dir)
-    if index is None:
+    report_hash = _report_sha256_from_disk(analysis_dir)
+    if index is None or index.report_sha256 != report_hash:
+        if index is not None:
+            _remove_indexed_media(analysis_dir, index)
         index = build_and_write_match_media_index(analysis_dir)
     if not video.is_file():
         return index
@@ -176,6 +181,31 @@ def extract_match_media(
         _extract_match_clip(analysis_dir, video, entry, submission_id, run)
         _extract_match_frame(analysis_dir, video, entry, submission_id, run)
     return index
+
+
+def _report_sha256(report: MatchCoachingReport) -> str:
+    payload = (report.model_dump_json(indent=2) + "\n").encode("utf-8")
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _report_sha256_from_disk(analysis_dir: Path) -> str:
+    report = MatchCoachingReport.model_validate_json(
+        (Path(analysis_dir) / COACH_MATCH_DIRNAME / REPORT_FILENAME).read_text(
+            encoding="utf-8"
+        )
+    )
+    return _report_sha256(report)
+
+
+def _remove_indexed_media(analysis_dir: Path, index: MatchMediaIndex) -> None:
+    """Drop stale local files before reusing positional key-moment identifiers."""
+    for entry in index.entries:
+        clip = clip_path(analysis_dir, entry.safe_id)
+        if clip is not None:
+            clip.unlink(missing_ok=True)
+        frame = frame_path(analysis_dir, entry.safe_id)
+        if frame is not None:
+            frame.unlink(missing_ok=True)
 
 
 def _resolve_moment_time(

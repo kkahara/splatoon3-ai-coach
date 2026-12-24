@@ -424,14 +424,18 @@ class SubmissionService:
         from public_site.match_report_persist import (
             load_match_report_from_disk,
             load_match_report_from_envelope,
+            match_report_quality_from_disk,
+            match_report_quality_from_envelope,
         )
         from public_site.match_report_public import (
             apply_localized_limitations,
+            apply_match_report_quality,
             project_public_match_report,
         )
 
         published = None
         internal = None
+        quality = "full"
         if self.report_store is not None:
             published = self.report_store.get(submission.id)
             if (
@@ -441,8 +445,10 @@ class SubmissionService:
             ):
                 return None
             internal = load_match_report_from_envelope(published.result_json)
+            quality = match_report_quality_from_envelope(published.result_json)
         elif submission.analysis_dir:
             internal = load_match_report_from_disk(Path(submission.analysis_dir))
+            quality = match_report_quality_from_disk(Path(submission.analysis_dir))
         if internal is None:
             return None
         # Canonical player English first for narrative fields. Limitations are
@@ -451,10 +457,12 @@ class SubmissionService:
         public_en = project_public_match_report(internal, "en")
         public_en = self._with_match_media_flags(submission, published, public_en)
         if locale == "en":
-            return apply_localized_limitations(public_en, internal, "en")
+            return apply_match_report_quality(
+                apply_localized_limitations(public_en, internal, "en"), quality, "en"
+            )
         if published is not None and self.report_store is not None:
             return self._localize_published_match(
-                submission, published, internal, public_en, locale
+                submission, published, internal, public_en, locale, quality
             )
         analysis = Path(submission.analysis_dir) if submission.analysis_dir else None
         localized = localize_public_match_report(
@@ -466,10 +474,11 @@ class SubmissionService:
             lock_key=f"{submission.id}:{locale}",
         )
         localized = apply_localized_limitations(localized, internal, locale)
+        localized = apply_match_report_quality(localized, quality, locale)
         return self._with_match_media_flags(submission, published, localized)
 
     def _localize_published_match(
-        self, submission: Submission, published, internal, public_en, locale: str
+        self, submission: Submission, published, internal, public_en, locale: str, quality: str
     ):
         """Serve from PG localized_cache or serialize one miss under KeyedLocks."""
         from public_site.match_localize import (
@@ -477,7 +486,10 @@ class SubmissionService:
             extract_match_localized_cache,
             localize_public_match_report,
         )
-        from public_site.match_report_public import apply_localized_limitations
+        from public_site.match_report_public import (
+            apply_localized_limitations,
+            apply_match_report_quality,
+        )
         from splatoon3_ai_coach.coach.localization_ja import rules_identity
 
         assert self.report_store is not None
@@ -491,6 +503,7 @@ class SubmissionService:
                 return None, cache
             localized = apply_match_localized_cache(public_en, cache, locale)
             localized = apply_localized_limitations(localized, internal, locale)
+            localized = apply_match_report_quality(localized, quality, locale)
             if not localized.prose_shows_english_original:
                 return self._with_match_media_flags(submission, row, localized), cache
             return None, cache
@@ -533,6 +546,7 @@ class SubmissionService:
                     datetime.now(UTC),
                 )
             localized = apply_localized_limitations(localized, internal, locale)
+            localized = apply_match_report_quality(localized, quality, locale)
             return self._with_match_media_flags(submission, published, localized)
 
     def _with_match_media_flags(self, submission, published, report):

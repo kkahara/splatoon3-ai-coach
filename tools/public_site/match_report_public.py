@@ -9,6 +9,13 @@ from splatoon3_ai_coach.coach.match_report_hygiene import (
     withhold_prose_alias_statements,
 )
 
+_PARTIAL_NOTICE = {
+    "en": "Some unsupported statements were removed before this report was published.",
+    "ja": "根拠を確認できない記述は、このレポートを公開する前に除外されました。",
+    "fr": "Certaines affirmations non étayées ont été retirées avant la publication de ce rapport.",
+    "es": "Algunas afirmaciones sin respaldo se eliminaron antes de publicar este informe.",
+}
+
 
 def project_public_match_report(
     report: MatchCoachingReport,
@@ -51,6 +58,22 @@ def apply_localized_limitations(
     safe = withhold_prose_alias_statements(source)
     return report.model_copy(
         update={"limitations": player_limitations(list(safe.limitations), locale)}
+    )
+
+
+def apply_match_report_quality(
+    report: PublicMatchReport,
+    quality: str,
+    locale: str,
+) -> PublicMatchReport:
+    """Attach deterministic partial-report chrome after narrative localization."""
+    if quality != "partial":
+        return report.model_copy(
+            update={"report_quality": "full", "partial_notice": None}
+        )
+    notice = _PARTIAL_NOTICE.get(locale, _PARTIAL_NOTICE["en"])
+    return report.model_copy(
+        update={"report_quality": "partial", "partial_notice": notice}
     )
 
 

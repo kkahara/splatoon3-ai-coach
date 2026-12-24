@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import subprocess
@@ -796,14 +797,17 @@ def _match_execution(
     *,
     outcome: str = "success",
     call_count: int = 1,
+    **metadata: object,
 ) -> dict[str, object]:
-    return {
+    execution: dict[str, object] = {
         "prompt_version": "coach_match_system.txt",
         "prompt_hashes": None,
         "model": None,
         "call_count": call_count,
         "outcome": outcome,
     }
+    execution.update(metadata)
+    return execution
 
 
 def _valid_match_report() -> dict[str, object]:
@@ -944,6 +948,52 @@ def test_match_v2_report_invalid_fails_even_with_a_report(tmp_path: Path) -> Non
     assert stored.outcome is None
     assert _pipeline_commands(calls) == ["analyze", "coach-match"]
     assert (Path(stored.analysis_dir) / "coach_match" / "report.json").is_file()
+
+
+def test_match_v2_partial_report_completes_with_normalized_metadata(
+    tmp_path: Path,
+) -> None:
+    calls: list[list[str]] = []
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls,
+            execution=_match_execution(
+                outcome="report_partial",
+                accepted_claim_count=2,
+                rejected_claim_count=1,
+                report_sha256=hashlib.sha256(
+                    json.dumps(_valid_match_report()).encode("utf-8")
+                ).hexdigest(),
+            ),
+            report=True,
+        ),
+    )
+    stored = _drive(client)
+    assert stored.status == "complete"
+    assert stored.outcome == "coached"
+
+
+def test_match_v2_partial_report_rejects_a_stale_report_hash(tmp_path: Path) -> None:
+    calls: list[list[str]] = []
+    client = _client(
+        tmp_path,
+        coach_pipeline="match_v2",
+        run_command=_coach_match_run(
+            calls,
+            execution=_match_execution(
+                outcome="report_partial",
+                accepted_claim_count=2,
+                rejected_claim_count=1,
+                report_sha256="a" * 64,
+            ),
+            report=True,
+        ),
+    )
+    stored = _drive(client)
+    assert stored.status == "failed"
+    assert stored.error == COACHING_FAILED
 
 
 def test_match_v2_success_completes_without_v1_publication(
@@ -1590,6 +1640,8 @@ def test_match_v2_api_serves_durable_report_after_analysis_cleanup(
         "limitations": [],
         "lens": "holistic",
         "prose_shows_english_original": False,
+            "report_quality": "full",
+            "partial_notice": None,
     }
     assert view.status == "complete"
     assert view.outcome == "coached"

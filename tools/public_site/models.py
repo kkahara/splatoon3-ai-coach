@@ -253,6 +253,10 @@ class PublicMatchReport(BaseModel):
     # True when narrative prose fell back to English under a non-English locale.
     # Presentation only; the durable English MatchCoachingReport is unchanged.
     prose_shows_english_original: bool = False
+    # ``partial`` means unsupported claims were withheld before publication.
+    report_quality: Literal["full", "partial"] = "full"
+    # Deterministic chrome, never LLM-generated or persisted in the report body.
+    partial_notice: str | None = None
 
 
 class PublicSubmissionResponse(BaseModel):

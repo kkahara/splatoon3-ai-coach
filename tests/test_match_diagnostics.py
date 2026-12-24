@@ -20,8 +20,11 @@ from splatoon3_ai_coach.coach.match_diagnostics import (
     DiagnosticRejection,
     DiagnosticStoreError,
     DiagnosticSummary,
+    PartialDiagnosticRawSidecar,
+    PartialDiagnosticSummary,
     cleanup_diagnostics,
     persist_invalid_report,
+    persist_partial_report,
 )
 from splatoon3_ai_coach.coach.match_report import MatchReportValidationError
 from splatoon3_ai_coach.coach.match_shadow import run_coach_match
@@ -114,6 +117,50 @@ def test_persist_writes_private_raw_sidecar_and_summary(tmp_path: Path) -> None:
     assert "not a report" not in dumped
     assert list(root.glob("*.tmp")) == []
     assert "m4e-test" not in raw_path.name
+
+
+def test_partial_capture_keeps_all_rejection_facts_out_of_summary_prose(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "diagnostics"
+    analysis = tmp_path / "analysis"
+    analysis.mkdir()
+    raw = "Supported sentence. The unsupported sentence says 4:02."
+    capture_id = persist_partial_report(
+        root,
+        analysis_dir=analysis,
+        raw=raw,
+        analysis_id="m4e-test",
+        payload_format="id_pool_v1",
+        prompt_version="coach_match_system.txt",
+        prompt_hashes=_hashes(),
+        provider="openai",
+        model="stub-model",
+        rejections=[
+            DiagnosticRejection(
+                validation_reason_code="match_time_not_on_cited_hud_clock",
+                statement_site="key_moments[0]",
+                sentence_index=1,
+                temporal_expression="4:02",
+                cited_aliases=["E1"],
+            )
+        ],
+        accepted_claim_count=2,
+        report_sha256=HASH,
+    )
+
+    sidecar = PartialDiagnosticRawSidecar.model_validate_json(
+        (root / f"{capture_id}.sidecar.json").read_text(encoding="utf-8")
+    )
+    summary_path = root / f"{capture_id}.summary.json"
+    summary = PartialDiagnosticSummary.model_validate_json(
+        summary_path.read_text(encoding="utf-8")
+    )
+    assert sidecar.outcome == "report_partial"
+    assert summary.rejected_claim_count == 1
+    assert summary.rejections[0].sentence_index == 1
+    assert raw not in summary_path.read_text(encoding="utf-8")
+    assert "unsupported sentence" not in summary_path.read_text(encoding="utf-8")
 
 
 def test_unknown_summary_fields_are_rejected() -> None:
@@ -448,7 +495,7 @@ def test_corrupt_sidecar_does_not_change_coaching_outcome(tmp_path: Path) -> Non
     assert (root / f"{capture_id}.raw.txt").read_text(encoding="utf-8") == "kept-raw"
 
 
-def test_time_failure_log_omits_the_sentence(tmp_path: Path) -> None:
+def test_partial_rejection_log_omits_the_sentence(tmp_path: Path) -> None:
     directory = _analysis(tmp_path)
     raw = _report()
     payload = json.loads(raw)
@@ -467,11 +514,14 @@ def test_time_failure_log_omits_the_sentence(tmp_path: Path) -> None:
     finally:
         logger.remove(sink)
     joined = "\n".join(logs)
-    assert record.outcome == "report_invalid"
+    assert record.outcome == "report_partial"
     assert SENTENCE not in joined
     assert "sentence=" not in joined
     assert "actual_evidence=" not in joined
-    assert not (directory / "coach_match" / "report.json").exists()
+    stored = json.loads(
+        (directory / "coach_match" / "report.json").read_text(encoding="utf-8")
+    )
+    assert stored["key_moments"] == []
     raws = list((tmp_path / "diagnostics").glob("*.raw.txt"))
     assert len(raws) == 1
     assert SENTENCE in raws[0].read_text(encoding="utf-8")

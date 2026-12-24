@@ -7,6 +7,7 @@ This path never uploads ``coach_match`` artifacts or moment media to R2. When
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
@@ -19,7 +20,9 @@ from public_site.report_store import PublishedReport, ReportStore, StaleAttemptE
 from splatoon3_ai_coach.coach.match_report import MatchCoachingReport
 from splatoon3_ai_coach.coach.match_shadow import (
     COACH_MATCH_DIRNAME,
+    EXECUTION_FILENAME,
     REPORT_FILENAME,
+    MatchExecutionRecord,
 )
 
 MATCH_PROJECTION = "match_v2"
@@ -30,13 +33,20 @@ class MatchPersistError(RuntimeError):
     """The match report could not be written or verified in PostgreSQL."""
 
 
-def match_report_envelope(report: MatchCoachingReport | Mapping[str, Any]) -> dict[str, Any]:
+def match_report_envelope(
+    report: MatchCoachingReport | Mapping[str, Any],
+    *,
+    validation: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """Build the closed match-v2 ``result_json`` envelope."""
     if isinstance(report, MatchCoachingReport):
         payload = report.model_dump(mode="json")
     else:
         payload = dict(report)
-    return {"projection": MATCH_PROJECTION, "report": payload}
+    envelope: dict[str, Any] = {"projection": MATCH_PROJECTION, "report": payload}
+    if validation is not None:
+        envelope["validation"] = dict(validation)
+    return envelope
 
 
 def is_match_envelope(value: object) -> bool:
@@ -88,6 +98,28 @@ def load_match_report_from_disk(analysis_dir: Path | None) -> MatchCoachingRepor
         return None
 
 
+def match_report_quality_from_envelope(value: object) -> str:
+    """Return the persisted report-quality marker, defaulting legacy data to full."""
+    if not isinstance(value, dict):
+        return "full"
+    validation = value.get("validation")
+    if not isinstance(validation, dict):
+        return "full"
+    return "partial" if validation.get("status") == "partial" else "full"
+
+
+def match_report_quality_from_disk(analysis_dir: Path | None) -> str:
+    """Read partial/full quality from the matching execution record when present."""
+    if analysis_dir is None:
+        return "full"
+    path = Path(analysis_dir) / COACH_MATCH_DIRNAME / EXECUTION_FILENAME
+    try:
+        record = MatchExecutionRecord.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "full"
+    return "partial" if record.outcome == "report_partial" else "full"
+
+
 def persist_match_report(
     report_store: ReportStore,
     *,
@@ -105,7 +137,10 @@ def persist_match_report(
     """
     clock = now or datetime.now(UTC)
     report = load_validated_match_report(analysis_dir)
-    envelope = match_report_envelope(report)
+    envelope = match_report_envelope(
+        report,
+        validation=_match_report_validation_metadata(analysis_dir, report),
+    )
     expires_at = _parse_utc(submission.expires_at)
     report_store.ensure_match_pending(
         submission.id,
@@ -146,6 +181,43 @@ def persist_match_report(
     if verified.active_run_id != committed.active_run_id:
         raise MatchPersistError("match report verification mismatched active run")
     return verified
+
+
+def _match_report_validation_metadata(
+    analysis_dir: Path,
+    report: MatchCoachingReport,
+) -> dict[str, Any]:
+    """Store report quality only; rejected prose stays in protected diagnostics."""
+    path = Path(analysis_dir) / COACH_MATCH_DIRNAME / EXECUTION_FILENAME
+    try:
+        record = MatchExecutionRecord.model_validate_json(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"status": "full"}
+    if record.outcome == "success":
+        return {"status": "full"}
+    if record.outcome != "report_partial":
+        raise MatchPersistError("match report execution outcome is not publishable")
+    if (
+        record.accepted_claim_count is None
+        or record.accepted_claim_count <= 0
+        or record.rejected_claim_count is None
+        or record.rejected_claim_count <= 0
+        or not record.report_sha256
+    ):
+        raise MatchPersistError("partial match report metadata is incomplete")
+    report_path = Path(analysis_dir) / COACH_MATCH_DIRNAME / REPORT_FILENAME
+    try:
+        actual_sha256 = hashlib.sha256(report_path.read_bytes()).hexdigest()
+    except OSError as exc:
+        raise MatchPersistError("partial match report file is missing") from exc
+    if actual_sha256 != record.report_sha256:
+        raise MatchPersistError("partial match report hash does not match execution")
+    return {
+        "status": "partial",
+        "accepted_claim_count": record.accepted_claim_count,
+        "rejected_claim_count": record.rejected_claim_count,
+        "report_sha256": record.report_sha256,
+    }
 
 
 def _require_verified_match(

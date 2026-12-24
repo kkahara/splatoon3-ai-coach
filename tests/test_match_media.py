@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -17,7 +18,11 @@ from splatoon3_ai_coach.coach.match_context import (
     EvidenceRef,
     MatchCoachingContext,
 )
-from splatoon3_ai_coach.coach.match_report import MatchCoachingReport, MatchReportItem
+from splatoon3_ai_coach.coach.match_report import (
+    MatchCoachingReport,
+    MatchReportItem,
+    validate_match_coaching_report_for_publication,
+)
 
 
 def _ref(**updates: object) -> EvidenceRef:
@@ -103,6 +108,7 @@ def test_index_uses_first_alias_with_time_and_public_order() -> None:
     assert index.entries[0].safe_id == "match_km_000"
     assert index.entries[0].video_time == 10.0
     assert index.entries[0].aliases_used == ["E1"]
+    assert index.report_sha256 is not None
     # After withhold, "Rotate together" is public index 1 (alias-prose item dropped).
     assert index.entries[1].safe_id == "match_km_001"
     assert index.entries[1].video_time == 30.0
@@ -130,6 +136,56 @@ def test_game_clock_does_not_create_a_seek() -> None:
         _context(ref),
     )
     assert index.entries == []
+
+
+def test_media_index_uses_the_normalized_partial_report() -> None:
+    context = _context(
+        _ref(
+            alias="E1",
+            anchor_time=10.0,
+            game_clock=EvidenceGameClock(
+                seconds_remaining=128,
+                display="2:08",
+                observation_video_time=10.0,
+                gap_seconds=0.0,
+                source="timer_detection",
+            ),
+        )
+    )
+    raw = json.dumps(
+        {
+            "report_schema_version": "m4d-1",
+            "match_summary": "Supported summary.",
+            "key_moments": [
+                {
+                    "text": "Hold mid.",
+                    "role": "observation",
+                    "evidence_aliases": ["E1"],
+                },
+                {
+                    "text": "The state changed at 1:42.",
+                    "role": "observation",
+                    "evidence_aliases": ["E1"],
+                },
+            ],
+            "strengths": [],
+            "improvement_opportunity": None,
+            "supporting_evidence": ["E1"],
+            "next_match_advice": [],
+            "knowledge_ids": [],
+            "knowledge_grounding": "none",
+            "limitations": [],
+            "lens": "holistic",
+        }
+    )
+
+    normalized = validate_match_coaching_report_for_publication(raw, context)
+
+    assert normalized.outcome == "report_partial"
+    assert normalized.report is not None
+    index = build_match_media_index(normalized.report, context)
+    assert [entry.index for entry in index.entries] == [0]
+    assert [entry.aliases_used for entry in index.entries] == [["E1"]]
 
 
 def test_write_and_load_index(tmp_path: Path) -> None:

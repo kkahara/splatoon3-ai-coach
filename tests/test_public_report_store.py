@@ -362,6 +362,27 @@ def test_match_commit_is_postgres_only_and_fenced(reports: ReportStore) -> None:
     ) == []
 
 
+def test_match_envelope_keeps_partial_rejection_details_out_of_postgres() -> None:
+    from public_site.match_report_persist import match_report_envelope
+
+    envelope = match_report_envelope(
+        {
+            "report_schema_version": "m4d-1",
+            "match_summary": "Supported summary.",
+        },
+        validation={
+            "status": "partial",
+            "accepted_claim_count": 2,
+            "rejected_claim_count": 1,
+            "report_sha256": "a" * 64,
+        },
+    )
+
+    assert envelope["validation"]["status"] == "partial"
+    assert "rejections" not in envelope["validation"]
+    assert "raw" not in envelope
+
+
 def test_stale_match_attempt_cannot_commit(reports: ReportStore) -> None:
     now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
     submission_id = "sub-match-stale"

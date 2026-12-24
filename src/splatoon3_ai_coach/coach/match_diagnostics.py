@@ -55,6 +55,8 @@ ValidationReasonCode = Literal[
     "video_time_when_hud_clock_exists",
     "duration_not_on_cited_evidence",
     "death_not_on_cited_evidence",
+    "ambiguous_death_clock_ownership",
+    "no_supported_claims",
 ]
 RootCauseClassification = Literal[
     "citation_omission",
@@ -71,6 +73,7 @@ TIME_REASON_CODES = frozenset(
         "video_time_when_hud_clock_exists",
         "duration_not_on_cited_evidence",
         "death_not_on_cited_evidence",
+        "ambiguous_death_clock_ownership",
     }
 )
 
@@ -90,6 +93,7 @@ class DiagnosticRejection(BaseModel):
 
     validation_reason_code: ValidationReasonCode
     statement_site: str | None = None
+    sentence_index: int | None = Field(default=None, ge=0)
     temporal_expression: str | None = None
     cited_aliases: list[str] = Field(default_factory=list)
 
@@ -191,6 +195,113 @@ class DiagnosticSummary(BaseModel):
         return self
 
 
+class PartialDiagnosticRawSidecar(BaseModel):
+    """Protected raw-completion metadata for a partially published report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["diagnostic-raw-sidecar-v2"]
+    capture_id: str
+    captured_at: str
+    analysis_id: str
+    payload_format: PayloadFormat
+    prompt_version: str
+    system_prompt_sha256: str
+    user_prompt_sha256: str
+    provider: str | None
+    model: str | None
+    outcome: Literal["report_partial"]
+    rejections: list[DiagnosticRejection] = Field(min_length=1)
+    accepted_claim_count: int = Field(ge=0)
+    rejected_claim_count: int = Field(ge=1)
+    normalized_report_sha256: str
+    raw_bytes: int = Field(ge=0)
+    raw_sha256: str
+
+    @field_validator("capture_id")
+    @classmethod
+    def _capture_id_is_hex(cls, value: str) -> str:
+        if not _CAPTURE_ID.fullmatch(value):
+            raise ValueError("capture_id must be 32 lowercase hex characters")
+        return value
+
+    @field_validator("captured_at")
+    @classmethod
+    def _captured_at_is_utc(cls, value: str) -> str:
+        return _require_utc_stamp(value)
+
+    @field_validator(
+        "system_prompt_sha256",
+        "user_prompt_sha256",
+        "normalized_report_sha256",
+        "raw_sha256",
+    )
+    @classmethod
+    def _sha256_hex(cls, value: str) -> str:
+        if not _SHA256.fullmatch(value):
+            raise ValueError("sha256 must be 64 lowercase hex characters")
+        return value
+
+
+class PartialDiagnosticSummary(BaseModel):
+    """Sanitized summary for a partially published report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    schema_version: Literal["diagnostic-summary-v2"]
+    capture_id: str
+    captured_at: str
+    analysis_id: str
+    payload_format: PayloadFormat
+    prompt_version: str
+    system_prompt_sha256: str
+    user_prompt_sha256: str
+    provider: str | None
+    model: str | None
+    outcome: Literal["report_partial"]
+    primary_validation_reason_code: ValidationReasonCode
+    rejections: list[DiagnosticRejection] = Field(min_length=1)
+    accepted_claim_count: int = Field(ge=0)
+    rejected_claim_count: int = Field(ge=1)
+    normalized_report_sha256: str
+    raw_retained: bool
+    raw_sha256: str | None
+    root_cause_classification: RootCauseClassification | None
+
+    @field_validator("capture_id")
+    @classmethod
+    def _capture_id_is_hex(cls, value: str) -> str:
+        if not _CAPTURE_ID.fullmatch(value):
+            raise ValueError("capture_id must be 32 lowercase hex characters")
+        return value
+
+    @field_validator("captured_at")
+    @classmethod
+    def _captured_at_is_utc(cls, value: str) -> str:
+        return _require_utc_stamp(value)
+
+    @field_validator(
+        "system_prompt_sha256",
+        "user_prompt_sha256",
+        "normalized_report_sha256",
+    )
+    @classmethod
+    def _sha256_hex(cls, value: str) -> str:
+        if not _SHA256.fullmatch(value):
+            raise ValueError("sha256 must be 64 lowercase hex characters")
+        return value
+
+    @model_validator(mode="after")
+    def _raw_hash_matches_retention(self) -> PartialDiagnosticSummary:
+        if self.raw_retained and not self.raw_sha256:
+            raise ValueError("raw_retained requires raw_sha256")
+        if not self.raw_retained and self.raw_sha256 is not None:
+            raise ValueError("raw_sha256 must be null when raw is not retained")
+        if self.raw_sha256 is not None and not _SHA256.fullmatch(self.raw_sha256):
+            raise ValueError("raw_sha256 must be 64 lowercase hex characters")
+        return self
+
+
 def classify_validation_error(exc: MatchReportValidationError) -> DiagnosticRejection:
     """Map one validator error onto the closed diagnostic reason codes."""
     cause = exc.__cause__
@@ -222,6 +333,7 @@ _STATIC_REASON_CODES: dict[str, ValidationReasonCode] = {
     "match report is not JSON": "not_json",
     "match report JSON must be an object": "not_object",
     "match report response must be a string": "response_not_string",
+    "match report has no supported player-facing claims": "no_supported_claims",
 }
 
 
@@ -319,12 +431,12 @@ def persist_invalid_report_best_effort(
     rejection: DiagnosticRejection,
     system_prompt: str | None = None,
     user_prompt: str | None = None,
-) -> None:
+) -> str | None:
     """Persist diagnostics if a root is configured. Never raises to the caller."""
     if root is None:
-        return
+        return None
     try:
-        persist_invalid_report(
+        return persist_invalid_report(
             root,
             analysis_dir=analysis_dir,
             raw=raw,
@@ -342,6 +454,93 @@ def persist_invalid_report_best_effort(
         logger.warning("diagnostic persistence failed: {}", exc.code)
     except Exception:
         logger.warning("diagnostic persistence failed: {}", "write_failed")
+    return None
+
+
+def persist_partial_report(
+    root: Path,
+    *,
+    analysis_dir: Path,
+    raw: str,
+    analysis_id: str,
+    payload_format: PayloadFormat,
+    prompt_version: str,
+    prompt_hashes: dict[str, str],
+    provider: str | None,
+    model: str | None,
+    rejections: list[DiagnosticRejection],
+    accepted_claim_count: int,
+    report_sha256: str,
+    captured_at: datetime | None = None,
+    system_prompt: str | None = None,
+    user_prompt: str | None = None,
+) -> str:
+    """Persist one raw completion and every rejected claim for a partial report."""
+    _reject_analysis_overlap(root, analysis_dir)
+    ensure_private_root(root)
+    capture_id, raw_bytes, sidecar, summary = _build_partial_capture_models(
+        raw=raw,
+        analysis_id=analysis_id,
+        payload_format=payload_format,
+        prompt_version=prompt_version,
+        prompt_hashes=complete_prompt_hashes(
+            prompt_hashes,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        ),
+        provider=provider,
+        model=model,
+        rejections=rejections,
+        accepted_claim_count=accepted_claim_count,
+        report_sha256=report_sha256,
+        captured_at=captured_at,
+    )
+    _write_capture_files(root, capture_id, raw_bytes, sidecar, summary)
+    return capture_id
+
+
+def persist_partial_report_best_effort(
+    root: Path | None,
+    *,
+    analysis_dir: Path,
+    raw: str,
+    analysis_id: str,
+    payload_format: PayloadFormat,
+    prompt_version: str,
+    prompt_hashes: dict[str, str],
+    provider: str | None,
+    model: str | None,
+    rejections: list[DiagnosticRejection],
+    accepted_claim_count: int,
+    report_sha256: str,
+    system_prompt: str | None = None,
+    user_prompt: str | None = None,
+) -> str | None:
+    """Persist partial-report diagnostics without changing the report outcome."""
+    if root is None or not rejections:
+        return None
+    try:
+        return persist_partial_report(
+            root,
+            analysis_dir=analysis_dir,
+            raw=raw,
+            analysis_id=analysis_id,
+            payload_format=payload_format,
+            prompt_version=prompt_version,
+            prompt_hashes=prompt_hashes,
+            provider=provider,
+            model=model,
+            rejections=rejections,
+            accepted_claim_count=accepted_claim_count,
+            report_sha256=report_sha256,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+    except DiagnosticStoreError as exc:
+        logger.warning("diagnostic persistence failed: {}", exc.code)
+    except Exception:
+        logger.warning("diagnostic persistence failed: {}", "write_failed")
+    return None
 
 
 def cleanup_diagnostics(root: Path, *, now: datetime | None = None) -> None:
@@ -503,12 +702,69 @@ def _build_capture_models(
     return capture_id, raw_bytes, sidecar, summary
 
 
+def _build_partial_capture_models(
+    *,
+    raw: str,
+    analysis_id: str,
+    payload_format: PayloadFormat,
+    prompt_version: str,
+    prompt_hashes: dict[str, str],
+    provider: str | None,
+    model: str | None,
+    rejections: list[DiagnosticRejection],
+    accepted_claim_count: int,
+    report_sha256: str,
+    captured_at: datetime | None,
+) -> tuple[str, bytes, PartialDiagnosticRawSidecar, PartialDiagnosticSummary]:
+    capture_id = secrets.token_hex(16)
+    stamp = (captured_at or datetime.now(UTC)).astimezone(UTC).isoformat()
+    raw_bytes = raw.encode("utf-8")
+    raw_sha256 = hashlib.sha256(raw_bytes).hexdigest()
+    shared = {
+        "capture_id": capture_id,
+        "captured_at": stamp,
+        "analysis_id": _require_analysis_id(analysis_id),
+        "payload_format": payload_format,
+        "prompt_version": prompt_version,
+        "system_prompt_sha256": _require_hash(prompt_hashes, "system_prompt_sha256"),
+        "user_prompt_sha256": _require_hash(prompt_hashes, "user_prompt_sha256"),
+        "provider": provider,
+        "model": model,
+        "outcome": "report_partial",
+        "rejections": list(rejections),
+        "accepted_claim_count": accepted_claim_count,
+        "rejected_claim_count": len(rejections),
+        "normalized_report_sha256": _require_hash(
+            {"normalized_report_sha256": report_sha256},
+            "normalized_report_sha256",
+        ),
+    }
+    try:
+        sidecar = PartialDiagnosticRawSidecar(
+            schema_version="diagnostic-raw-sidecar-v2",
+            raw_bytes=len(raw_bytes),
+            raw_sha256=raw_sha256,
+            **shared,
+        )
+        summary = PartialDiagnosticSummary(
+            schema_version="diagnostic-summary-v2",
+            primary_validation_reason_code=rejections[0].validation_reason_code,
+            raw_retained=True,
+            raw_sha256=raw_sha256,
+            root_cause_classification=None,
+            **shared,
+        )
+    except (IndexError, ValidationError) as exc:
+        raise DiagnosticStoreError("schema_invalid") from exc
+    return capture_id, raw_bytes, sidecar, summary
+
+
 def _write_capture_files(
     root: Path,
     capture_id: str,
     raw_bytes: bytes,
-    sidecar: DiagnosticRawSidecar,
-    summary: DiagnosticSummary,
+    sidecar: DiagnosticRawSidecar | PartialDiagnosticRawSidecar,
+    summary: DiagnosticSummary | PartialDiagnosticSummary,
 ) -> None:
     written: list[Path] = []
     try:
@@ -678,15 +934,31 @@ def _cleanup_one_capture(
 
 
 def _capture_time(root: Path, files: dict[str, str]) -> datetime:
-    for kind, model in (
-        ("sidecar", DiagnosticRawSidecar),
-        ("summary", DiagnosticSummary),
-    ):
+    for kind in ("sidecar", "summary"):
         name = files.get(kind)
         if name is None:
             continue
-        payload = model.model_validate_json(_read_private_text(root, name))
-        return datetime.fromisoformat(payload.captured_at).astimezone(UTC)
+        raw = _read_private_text(root, name)
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise DiagnosticStoreError("schema_invalid") from exc
+        schema_version = (
+            payload.get("schema_version") if isinstance(payload, dict) else None
+        )
+        model = {
+            "diagnostic-raw-sidecar-v1": DiagnosticRawSidecar,
+            "diagnostic-summary-v1": DiagnosticSummary,
+            "diagnostic-raw-sidecar-v2": PartialDiagnosticRawSidecar,
+            "diagnostic-summary-v2": PartialDiagnosticSummary,
+        }.get(schema_version)
+        if model is None:
+            raise DiagnosticStoreError("schema_invalid")
+        try:
+            validated = model.model_validate(payload)
+        except ValidationError as exc:
+            raise DiagnosticStoreError("schema_invalid") from exc
+        return datetime.fromisoformat(validated.captured_at).astimezone(UTC)
     raw_name = files.get("raw")
     if raw_name is None:
         raise DiagnosticStoreError("schema_invalid")

@@ -288,7 +288,7 @@ resend_retry_after_seconds, cancelled
 
 `PublicSubmissionResult.moments[]` is the unit_v1 player view: scenario type, video time, statements, assessment fields, recommendations, frame/clip flags, heading, marks, gaps, recovery text, recording times.
 
-`PublicMatchReport` (`m4d-1`) is the match_v2 player view: `match_summary`, `key_moments[]`, `strengths[]`, `improvement_opportunity`, `next_match_advice[]`, `limitations[]`, `lens=holistic`, `prose_shows_english_original`. Items have `text`, `role` (`observation` | `interpretation`), and optional `frame` / `clip` / `video_time` on key moments. Evidence aliases are never included.
+`PublicMatchReport` (`m4d-1`) is the match_v2 player view: `match_summary`, `key_moments[]`, `strengths[]`, `improvement_opportunity`, `next_match_advice[]`, `limitations[]`, `lens=holistic`, `prose_shows_english_original`, `report_quality` (`full` | `partial`), and `partial_notice` (`string | null`). A `partial` report withheld unsupported claims before publication; `partial_notice` is deterministic localized UI chrome, never LLM prose or evidence. Items have `text`, `role` (`observation` | `interpretation`), and optional `frame` / `clip` / `video_time` on key moments. Evidence aliases are never included.
 
 The UI chooses unit_v1 vs match_v2 from `coaching_pipeline` and the presence of `match_report`.
 
