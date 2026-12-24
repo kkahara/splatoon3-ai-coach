@@ -200,8 +200,8 @@ test("dates drop seconds and fall back to the raw value", () => {
 });
 
 test("history heading strings", () => {
-  assert.equal(translate(resources, "en", "coaching.title"), "Coaching History");
-  assert.equal(translate(resources, "ja", "coaching.title"), "コーチング履歴");
+  assert.equal(translate(resources, "en", "coaching.title"), "My Coaching Dashboard");
+  assert.equal(translate(resources, "ja", "coaching.title"), "コーチングダッシュボード");
 });
 
 test("every mode and stage name exists in both languages", () => {

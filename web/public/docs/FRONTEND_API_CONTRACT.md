@@ -325,8 +325,7 @@ All require admin session.
 | GET | `/api/admin/users` | `q`, `cursor`, `limit` | paged users |
 | GET | `/api/admin/users/{id}` | 36-char user id | user detail |
 | GET | `/api/admin/pipeline` | `window`, `status`, `pipeline_version`, `vision_config` | pipeline metrics |
-| GET | `/api/admin/failures` | window + failure filters + cursor/limit | failure page |
-| GET | `/api/admin/failures/summary` | same filters without pagination | grouped failures |
+| GET | `/api/admin/failures` | window + failure filters + cursor/limit | recent execution failures shown on Pipeline |
 | GET | `/api/admin/coaching` | `window` + observatory filters | coaching metrics |
 | GET | `/api/admin/versions` | same | version metrics |
 | GET | `/api/admin/llm` | same | LLM metrics |

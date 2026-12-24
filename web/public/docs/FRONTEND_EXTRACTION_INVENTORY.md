@@ -75,7 +75,6 @@ web/public/src/styles.css
 web/public/src/pages/About.jsx
 web/public/src/pages/AdminCharts.jsx
 web/public/src/pages/AdminCoaching.jsx
-web/public/src/pages/AdminFailures.jsx
 web/public/src/pages/AdminLayout.jsx
 web/public/src/pages/AdminLlm.jsx
 web/public/src/pages/AdminOverview.jsx

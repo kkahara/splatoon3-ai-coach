@@ -203,11 +203,9 @@ export const handlers = [
   http.get("*/api/admin/users/:id", () => requireAdmin() || json({ id: "user" })),
   http.get("*/api/admin/pipeline", () => requireAdmin() || json({ window: "24h" })),
   http.get("*/api/admin/failures", () => requireAdmin() || json({ items: [] })),
-  http.get("*/api/admin/failures/summary", () => requireAdmin() || json({ groups: [] })),
   http.get("*/api/admin/coaching", () => requireAdmin() || json({})),
   http.get("*/api/admin/versions", () => requireAdmin() || json({})),
   http.get("*/api/admin/llm", () => requireAdmin() || json({})),
-  http.get("*/api/admin/product", () => requireAdmin() || json({})),
   http.get("*/api/admin/price", () => requireAdmin() || json({
     price_cents: 500,
     currency: "usd",

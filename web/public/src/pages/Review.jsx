@@ -5,6 +5,7 @@ import { AccountBar } from "../AccountBar.jsx";
 import {
   loadAccount,
   loadConfig,
+  loadHistory,
   loadOwnedSubmission,
   loadSubmission,
   openCheckout,
@@ -32,6 +33,7 @@ import {
   splitMoments,
 } from "./reviewMoments.js";
 import { ReviewCodeStatus } from "./ReviewCodeStatus.jsx";
+import { stageThumbnail } from "../stageThumbnails.js";
 import {
   awaitingPayment,
   paidAwaitingContact,
@@ -61,17 +63,59 @@ export function ReviewPage() {
   const [view, setView] = useState(null);
   const [config, setConfig] = useState(null);
   const [account, setAccount] = useState(null);
+  const [historyIdentity, setHistoryIdentity] = useState(null);
   const [error, setError] = useState("");
   const [payError, setPayError] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [copied, setCopied] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const reconciled = useRef(false);
+  const matchModeId = view?.battle_mode_id || historyIdentity?.battle_mode_id;
+  const matchStageId = view?.stage_id || historyIdentity?.stage_id;
+  const matchMode = matchLabel(t, "mode", matchModeId);
+  const matchStage = matchLabel(t, "stage", matchStageId);
+  const matchThumbnail = stageThumbnail(matchStageId);
+  const matchIdentity = { mode: matchMode, stage: matchStage, thumbnail: matchThumbnail };
+  const reviewCreatedAt = view?.created_at;
 
   useEffect(() => {
     loadConfig().then(setConfig).catch(() => setConfig(null));
     loadAccount().then(setAccount).catch(() => setAccount(null));
   }, []);
+
+  useEffect(() => {
+    const canLookUpIdentity = owned || (account && reviewCreatedAt);
+    if (!canLookUpIdentity) {
+      setHistoryIdentity(null);
+      return undefined;
+    }
+    setHistoryIdentity(null);
+    let stopped = false;
+    loadHistory()
+      .then((items) => {
+        if (stopped) {
+          return;
+        }
+        const match = owned
+          ? items.find((item) => String(item.id) === String(id))
+          : items.find(
+              (item) => Date.parse(item.created_at) === Date.parse(reviewCreatedAt),
+            );
+        setHistoryIdentity(
+          match
+            ? { battle_mode_id: match.battle_mode_id, stage_id: match.stage_id }
+            : null,
+        );
+      })
+      .catch(() => {
+        if (!stopped) {
+          setHistoryIdentity(null);
+        }
+      });
+    return () => {
+      stopped = true;
+    };
+  }, [owned, id, account, reviewCreatedAt]);
 
   useEffect(() => {
     reconciled.current = false;
@@ -266,12 +310,14 @@ export function ReviewPage() {
           moments={view.result?.moments || []}
           stale={Boolean(view.result?.stale)}
           locale={locale}
+          matchIdentity={matchIdentity}
         />
       ) : null}
       {showMatchReport(view) && !initialLoading ? (
         <MatchReportResult
           report={view.match_report}
           frameBase={owned ? `/api/me/submissions/${id}` : `/api/submissions/${token}`}
+          matchIdentity={matchIdentity}
         />
       ) : null}
       {showMatchReportUnavailable(view) && !initialLoading ? (
@@ -313,6 +359,13 @@ export function ReviewPage() {
       </p>
     </main>
   );
+}
+
+function matchLabel(t, kind, id) {
+  if (!id) return "";
+  const key = `match.${kind}.${id}`;
+  const label = t(key);
+  return label === key ? "" : label;
 }
 
 function ShareReview({
@@ -611,7 +664,7 @@ function ProgressSteps({ reached, spinning }) {
   );
 }
 
-function Result({ frameBase, moments, stale, locale }) {
+function Result({ frameBase, moments, stale, locale, matchIdentity }) {
   const t = useT();
   const { key: coached, other } = splitMoments(moments);
   return (
@@ -621,7 +674,12 @@ function Result({ frameBase, moments, stale, locale }) {
         <p>{t("review.no_moments")}</p>
       ) : (
         <>
-          <MatchSummary coached={coached} total={moments.length} locale={locale} />
+          <MatchSummary
+            coached={coached}
+            total={moments.length}
+            locale={locale}
+            matchIdentity={matchIdentity}
+          />
           {coached.length ? (
             <section className="key-moments">
               <h2>{t("review.key_moments")}</h2>
@@ -641,7 +699,7 @@ function Result({ frameBase, moments, stale, locale }) {
   );
 }
 
-function MatchReportResult({ report, frameBase }) {
+function MatchReportResult({ report, frameBase, matchIdentity }) {
   const t = useT();
   const { locale } = useLocale();
   const display = matchReportDisplay(report, t);
@@ -659,6 +717,7 @@ function MatchReportResult({ report, frameBase }) {
       {display.summary ? (
         <section className="match-summary">
           <h2>{t("review.match_heading")}</h2>
+          <MatchIdentity identity={matchIdentity} />
           <p className="coaching-text" lang={proseLang}>
             {display.summary}
           </p>
@@ -700,7 +759,7 @@ function MatchReportResult({ report, frameBase }) {
         </section>
       ) : null}
       {display.advice.length ? (
-        <section className="match-summary">
+        <section className="match-summary next-match-practice">
           <h3>{t("review.next_match_advice")}</h3>
           <ul className="tips" lang={proseLang}>
             {display.advice.map((text, index) => (
@@ -741,12 +800,13 @@ function ReportItem({ item }) {
   );
 }
 
-function MatchSummary({ coached, total, locale }) {
+function MatchSummary({ coached, total, locale, matchIdentity }) {
   const t = useT();
   const tips = nextGameTips(coached);
   return (
     <section className="match-summary">
       <h2>{t("review.match_heading")}</h2>
+      <MatchIdentity identity={matchIdentity} />
       <p className="note">
         {coached.length
           ? t("review.match_counts", { count: coached.length, total })
@@ -768,6 +828,24 @@ function MatchSummary({ coached, total, locale }) {
         </ol>
       ) : null}
     </section>
+  );
+}
+
+function MatchIdentity({ identity }) {
+  if (!identity?.stage && !identity?.mode) {
+    return null;
+  }
+  const label = [identity.stage, identity.mode].filter(Boolean).join(" · ");
+  return (
+    <div className="review-match-context" aria-label={label}>
+      {identity.thumbnail ? (
+        <img className="review-stage-thumbnail" src={identity.thumbnail} alt="" />
+      ) : null}
+      <div className="review-match-context-copy">
+        {identity.stage ? <p className="review-match-stage">{identity.stage}</p> : null}
+        {identity.mode ? <p className="review-match-mode">{identity.mode}</p> : null}
+      </div>
+    </div>
   );
 }
 

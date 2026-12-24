@@ -38,7 +38,7 @@ function ReviewCodeInput({ value, onChange }) {
   );
 }
 
-export function ReviewCodeForm({ account, config, turnstileToken }) {
+export function ReviewCodeForm({ account, config, turnstileToken, showTurnstile }) {
   const t = useT();
   const navigate = useNavigate();
   const { locale } = useLocale();
@@ -83,13 +83,13 @@ export function ReviewCodeForm({ account, config, turnstileToken }) {
       <h2>{t("review_code.heading")}</h2>
       <p>{t("review_code.manual")}</p>
       <form onSubmit={submit}>
-        <p>{t("review_code.own_match")}</p>
         <label>{t("review_code.code")}<ReviewCodeInput value={code} onChange={setCode} /></label>
         {!account ? <>
           <p>{t("review_code.email_notice")}</p>
           <label>{t("common.email")}<input type="email" autoComplete="email" value={email}
             onChange={(event) => setEmail(event.target.value)} required /></label>
         </> : null}
+        {showTurnstile ? <div className="turnstile-panel"><div id="turnstile-slot" /></div> : null}
         <VoucherField voucher={voucher} disabled={busy} inputId="review-voucher-code" />
         {error ? <p className="error" role="alert">{error}</p> : null}
         <button disabled={busy || voucher.checking || !normalizedReviewCode(code)

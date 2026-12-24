@@ -10,14 +10,12 @@ import {
   withLocale,
 } from "./i18n/paths.js";
 import { AdminCoachingPage } from "./pages/AdminCoaching.jsx";
-import { AdminFailuresPage } from "./pages/AdminFailures.jsx";
 import { AdminLayout } from "./pages/AdminLayout.jsx";
 import { AdminLlmPage } from "./pages/AdminLlm.jsx";
 import { AdminPipelinePage } from "./pages/AdminPipeline.jsx";
-import { AdminProductPage } from "./pages/AdminProduct.jsx";
 import { AdminVersionsPage } from "./pages/AdminVersions.jsx";
 import { AdminOverviewPage } from "./pages/AdminOverview.jsx";
-import { AdminPricePage } from "./pages/AdminPrice.jsx";
+import { AdminSettingsPage } from "./pages/AdminSettings.jsx";
 import { AdminRequestDetailPage } from "./pages/AdminRequestDetail.jsx";
 import { AdminRecordingsPage } from "./pages/AdminRecordings.jsx";
 import { AdminRequestsPage } from "./pages/AdminRequests.jsx";
@@ -63,13 +61,14 @@ function AppRoutes() {
     <Routes>
       <Route path="/admin" element={<AdminLayout />}>
         <Route index element={<AdminOverviewPage />} />
-        <Route path="price" element={<AdminPricePage />} />
+        <Route path="price" element={<Navigate to="/admin/settings" replace />} />
+        <Route path="settings" element={<AdminSettingsPage />} />
         <Route path="pipeline" element={<AdminPipelinePage />} />
         <Route path="coaching" element={<AdminCoachingPage />} />
         <Route path="versions" element={<AdminVersionsPage />} />
         <Route path="llm" element={<AdminLlmPage />} />
-        <Route path="product" element={<AdminProductPage />} />
-        <Route path="failures" element={<AdminFailuresPage />} />
+        <Route path="product" element={<Navigate to="/admin" replace />} />
+        <Route path="failures" element={<Navigate to="/admin/pipeline" replace />} />
         <Route path="recordings" element={<AdminRecordingsPage />} />
         <Route path="requests" element={<AdminRequestsPage />} />
         <Route path="requests/:id" element={<AdminRequestDetailPage />} />

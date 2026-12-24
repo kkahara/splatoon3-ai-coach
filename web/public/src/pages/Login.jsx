@@ -4,6 +4,7 @@ import { LocaleLink as Link } from "../LocaleLink.jsx";
 import { useLocale } from "../i18n/LocaleContext.jsx";
 import { withLocale } from "../i18n/paths.js";
 import { AccountBar } from "../AccountBar.jsx";
+import { rememberRegisteredAccountLogin } from "../accountStorage.js";
 import { loginAccount } from "../api.js";
 import { useT } from "../i18n/LocaleContext.jsx";
 
@@ -22,6 +23,7 @@ export function LoginPage() {
     setBusy(true);
     try {
       await loginAccount({ email, password });
+      rememberRegisteredAccountLogin();
       navigate(withLocale(locale, "/"));
     } catch (exc) {
       setError(exc.message);
@@ -62,6 +64,7 @@ export function LoginPage() {
         {" · "}
         <Link to="/register">{t("login.create")}</Link>
       </p>
+      <p className="login-history-note">{t("login.history_note")}</p>
     </main>
   );
 }

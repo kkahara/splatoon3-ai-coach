@@ -5,7 +5,7 @@ Until a separately approved deploy migration, s3-coach continues to ship a combi
 | Field | Value |
 |---|---|
 | Source repository | `kkahara/s3-coach-public-frontend` |
-| Source commit | `2b8e847b243ec610a72c3a2fc1b530f0dd5c1ab5` |
+| Source commit | `3177bd77cabe422fe584af870306d1bc7ca6caca` |
 | Extraction baseline | `e80c50bcb446c93a930c30cf383a5c145673091c` |
 | Image build | Existing Dockerfile COPY of `web/public/` then `npm ci && npm run build` |
 

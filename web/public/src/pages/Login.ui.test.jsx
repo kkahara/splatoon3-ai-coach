@@ -21,7 +21,7 @@ describe("Authentication", () => {
     await user.type(screen.getByLabelText(/Email address/i), "player@example.com");
     await user.type(screen.getByLabelText(/Password/i), "password");
     await user.click(screen.getByRole("button", { name: "Log in" }));
-    expect(await screen.findByRole("heading", { name: /Upload a Splatoon 3 match/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Review your match/i })).toBeInTheDocument();
   });
 
   test("asks a signed-out visitor to log in before coaching history", async () => {
@@ -35,7 +35,7 @@ describe("Authentication", () => {
     await user.type(screen.getByLabelText(/Email address/i), "player@example.com");
     await user.type(screen.getByLabelText(/Password/i), "password");
     await user.click(screen.getByRole("button", { name: "Log in" }));
-    await screen.findByRole("heading", { name: /Upload a Splatoon 3 match/i });
+    await screen.findByRole("heading", { name: /Review your match/i });
     await user.click(await screen.findByRole("link", { name: "Coaching History" }));
     expect(await screen.findByText("Splat Zones · Scorch Gorge")).toBeInTheDocument();
     expect(screen.getByText(/Match coaching report · Dec 20, 2026/)).toBeInTheDocument();

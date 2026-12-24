@@ -14,7 +14,8 @@ function dropFile(file) {
 describe("Submit page", () => {
   test("renders the upload form after mock config loads", async () => {
     renderPage(<SubmitPage />);
-    expect(await screen.findByRole("heading", { name: /Upload a Splatoon 3 match/i })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Review your match/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Upload your match/i })).toBeInTheDocument();
     expect((await screen.findAllByText(/Up to 750 MB/i)).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Start analysis/i })).toBeDisabled();
   });

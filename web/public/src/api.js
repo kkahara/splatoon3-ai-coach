@@ -28,15 +28,29 @@ export async function createSubmission(body) {
   return read(response, "The submission was not accepted.");
 }
 
-export async function uploadVideo(upload, file) {
-  const response = await fetch(upload.url, {
-    method: upload.method,
-    headers: upload.headers,
-    body: file,
+export function uploadVideo(upload, file, onProgress = () => {}) {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open(upload.method, upload.url);
+    for (const [name, value] of Object.entries(upload.headers || {})) {
+      request.setRequestHeader(name, value);
+    }
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) {
+        onProgress(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      }
+    });
+    request.addEventListener("load", () => {
+      if (request.status >= 200 && request.status < 300) {
+        resolve();
+      } else {
+        reject(new Error("The video upload did not finish."));
+      }
+    });
+    request.addEventListener("error", () => reject(new Error("The video upload did not finish.")));
+    request.addEventListener("abort", () => reject(new Error("The video upload did not finish.")));
+    request.send(file);
   });
-  if (!response.ok) {
-    throw new Error("The video upload did not finish.");
-  }
 }
 
 export async function recordPageView() {
@@ -290,10 +304,10 @@ export async function loadAdminPipeline(options = {}) {
   return read(response, "Pipeline metrics are unavailable.");
 }
 
-export async function loadAdminFailures(options = {}) {
+export async function loadAdminPipelineFailures(options = {}) {
   const query = boundedAdminQuery(options);
   const response = await fetch(apiUrl(`/api/admin/failures?${query}`));
-  return read(response, "Failures are unavailable.");
+  return read(response, "Pipeline failure records are unavailable.");
 }
 
 export async function loadAdminCoaching(options = {}) {
@@ -312,18 +326,6 @@ export async function loadAdminLlm(options = {}) {
   const query = boundedAdminQuery(options);
   const response = await fetch(apiUrl(`/api/admin/llm?${query}`));
   return read(response, "LLM metrics are unavailable.");
-}
-
-export async function loadAdminProduct(options = {}) {
-  const query = boundedAdminQuery(options);
-  const response = await fetch(apiUrl(`/api/admin/product?${query}`));
-  return read(response, "Product metrics are unavailable.");
-}
-
-export async function loadAdminFailureSummary(options = {}) {
-  const query = boundedAdminQuery(options);
-  const response = await fetch(apiUrl(`/api/admin/failures/summary?${query}`));
-  return read(response, "Failure summary is unavailable.");
 }
 
 export async function loadAdminOverview() {

@@ -1,4 +1,9 @@
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import {
+  hasSeenRegisteredAccountLogin,
+  rememberRegisteredAccountLogin,
+} from "./accountStorage.js";
 import { logoutAccount } from "./api.js";
 import { LocaleLink } from "./LocaleLink.jsx";
 import { useLocale, useT } from "./i18n/LocaleContext.jsx";
@@ -10,6 +15,15 @@ export function AccountBar({ account, onChange }) {
   const { locale } = useLocale();
   const t = useT();
   const bare = stripLocale(pathname);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [accountLoginSeen, setAccountLoginSeen] = useState(hasSeenRegisteredAccountLogin);
+
+  useEffect(() => {
+    if (account) {
+      rememberRegisteredAccountLogin();
+      setAccountLoginSeen(true);
+    }
+  }, [account]);
 
   async function logout() {
     await logoutAccount();
@@ -21,15 +35,22 @@ export function AccountBar({ account, onChange }) {
 
   return (
     <header className="top">
-      <nav>
+      <button
+        type="button"
+        className="nav-toggle"
+        aria-expanded={menuOpen}
+        aria-controls="account-navigation"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        <span aria-hidden="true">☰</span> {t("nav.menu")}
+      </button>
+      <nav id="account-navigation" className={menuOpen ? "is-open" : ""}>
         {bare === "/" ? null : (
           <LocaleLink to="/">{t("coaching.submit_video")}</LocaleLink>
         )}
-        <LocaleLink to="/about">{t("nav.about")}</LocaleLink>
         {account ? (
           <>
             <LocaleLink to="/coaching">{t("account.past_coaching")}</LocaleLink>
-            <LocaleLink to="/contact">{t("nav.contact")}</LocaleLink>
             {account.role === "admin" ? (
               <LocaleLink to="/admin" className="nav-quiet">Admin</LocaleLink>
             ) : null}
@@ -38,7 +59,12 @@ export function AccountBar({ account, onChange }) {
             </button>
           </>
         ) : (
-          <LocaleLink to="/login">{t("common.log_in")}</LocaleLink>
+          <>
+            <LocaleLink to="/login">{t("common.log_in")}</LocaleLink>
+            {!accountLoginSeen ? (
+              <LocaleLink to="/register">{t("common.register")}</LocaleLink>
+            ) : null}
+          </>
         )}
       </nav>
     </header>
