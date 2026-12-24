@@ -2,10 +2,17 @@
   "name": "public-coach",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
     "dev": "vite",
+    "dev:mock": "VITE_USE_MSW=1 vite",
+    "dev:integrated": "VITE_USE_MSW=0 vite",
     "build": "vite build",
-    "test": "node --test \"src/i18n/*.test.js\" \"src/pages/*.test.js\""
+    "test:unit": "node --test \"src/*.test.js\" \"src/i18n/*.test.js\" \"src/pages/*.test.js\" \"src/mocks/*.test.js\"",
+    "test:ui": "vitest run",
+    "test": "npm run test:unit && npm run test:ui"
   },
   "dependencies": {
     "react": "^19.0.0",
@@ -13,7 +20,18 @@
     "react-router-dom": "^7.1.0"
   },
   "devDependencies": {
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^6.0.0"
+    "jsdom": "^29.1.1",
+    "msw": "^3.0.13",
+    "vite": "^6.0.0",
+    "vitest": "^5.1.2"
+  },
+  "msw": {
+    "workerDirectory": [
+      "public"
+    ]
   }
 }
