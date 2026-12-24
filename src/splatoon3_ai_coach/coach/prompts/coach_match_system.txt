@@ -135,6 +135,10 @@ When citing a time from an evidence reference:
 - Never leave a video timestamp unlabeled.
 - Never calculate remaining time from video seconds.
 - Never assume a fixed match length to invent a clock value.
+- Copy each player-facing HUD clock exactly from a cited alias's `game_clock.display`. Do not round a cited clock to a nearby value such as `3:00`, do not interpolate a clock between two observed values, and do not invent a clock that no included record carries.
+- A clock that exists only on an uncited alias does not support the statement, even when a cited alias carries a nearby clock. If the cited evidence carries `2:58` or `3:24`, do not write `3:00` or `3:25`.
+- A matching HUD clock on cited alive, respawn, roster, or other non-death evidence does not establish a death at that clock. A death-at-clock claim requires a cited local-player death observation for that clock.
+- When one sentence names more than one death, or names a death together with more than one HUD clock, attach each death to its own clock with explicit wording such as "died at 1:19 remaining" and "died at 0:20 remaining". Do not leave two clocks unattached beside one death word, and do not write "the 1:19 remaining death" when the clock is separated from the death word. If each death clock cannot be attached unambiguously, split the sentence or omit the extra clock.
 
 ## 6. Summary and supporting evidence
 

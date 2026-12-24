@@ -80,6 +80,11 @@ def test_system_prompt_is_the_versioned_file() -> None:
     assert "Do not narrate evidence coverage unless it changes a conclusion" in text
     assert "Distinguish survival from passivity" in text
     assert "observed at 3:17 and 3:16" in text
+    assert "Copy each player-facing HUD clock exactly" in text
+    assert "do not interpolate a clock between two observed values" in text
+    assert "cited local-player death observation for that clock" in text
+    assert "attach each death to its own clock" in text
+    assert "the 1:19 remaining death" in text
 
 
 def test_user_message_is_only_the_canonical_context() -> None:
